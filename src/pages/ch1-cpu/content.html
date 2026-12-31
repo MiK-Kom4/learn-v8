@@ -1,0 +1,375 @@
+
+<h1>CPUは何をしているのか</h1>
+<p class="sub">Chapter 1 ／ 目安40分 ／ 命令、レジスタ、実行位置、キャッシュ</p>
+
+<div class="lead">
+<p>CPUが直接理解できるのは機械語だけで、C++の変数名や関数名は見えていません。</p>
+<p>CPUが扱うのは、命令、レジスタ、メモリの番地、値です。</p>
+<p>この章では、CPUが命令を1つずつ実行する基本のモデルと、レジスタと実行位置の役割を見ます。</p>
+</div>
+
+<div id="tabs-top"></div>
+<div class="tabs doc-tabs bp-ui anno-ui" role="tablist"></div>
+
+<!-- ======================= 1.1 ======================= -->
+<section class="tabp is-active" data-slug="1-1" data-tab="1.1" data-name="プログラムの正体">
+<h2><span class="n">1.1</span>プログラムの正体</h2>
+
+<pre><code>int add(int a, int b) {
+    return a + b;
+}</code></pre>
+
+<div class="para">
+<p>CPUは、このC++のコードをそのまま実行することはできません。</p>
+<p>CPUが解釈できる形である機械語に、あらかじめ翻訳しておく必要があります。</p>
+<p>C++では、一般に次の過程を経て実行されます。</p>
+</div>
+
+<ol class="phase">
+<li><b>C++ソースコード</b><span>人間が書いたテキストです。</span></li>
+<li><b>コンパイラが中間表現（IR）に変換する</b><span>解析や最適化をしやすい、コンパイラ内部の形式にします。</span></li>
+<li><b>最適化</b><span>結果を変えない範囲で、より速く小さい処理に書き換えます。</span></li>
+<li><b>機械語の生成</b><span>対象のCPU向けの命令に変換し、オブジェクトファイルに書き出します。</span></li>
+<li><b>リンカが実行ファイルにまとめる</b><span>複数のオブジェクトファイルとライブラリをつなぎ合わせます。</span></li>
+<li><b>OSがメモリにロードする</b><span>実行ファイルの中身をプロセスのメモリに配置します。</span></li>
+<li><b>CPUが実行する</b><span>配置された機械語を1命令ずつ実行します。</span></li>
+</ol>
+
+<div class="para">
+<p>x86-64では、最適化を有効にすると、先ほどの関数は次の2命令になることがあります。</p>
+</div>
+
+<pre><code>add:
+    lea eax, [rdi+rsi]
+    ret</code></pre>
+
+<div class="para">
+<p>1行目は、2つの引数が入っているレジスタの値を足して、結果を<code>eax</code>に入れています。</p>
+<p>2行目は、呼び出し元へ戻る命令です。</p>
+<p>ここには<code>a</code>や<code>b</code>という名前も、<code>int</code>という型も残っていません。</p>
+<p>機械語は数値の並びで、上のような表記は、それを人間が読める形に書き直したアセンブリです。</p>
+</div>
+
+<div class="note">
+<b>leaについて</b>
+<p><code>lea</code>は本来、番地を計算するための命令です。</p>
+<p>ここではメモリを読まずに、足し算をする命令として使われています。</p>
+<p>詳しくは<a href="../ch5-asm/#ex2">Chapter 5</a>で扱います。</p>
+</div>
+</section>
+
+<!-- ======================= 1.2 ======================= -->
+<section class="tabp" data-slug="1-2" data-tab="1.2" data-name="CPUの構成要素">
+<h2><span class="n">1.2</span>CPUの構成要素</h2>
+
+<table>
+<caption>CPUを単純化したときの構成要素</caption>
+<thead><tr><th>構成要素</th><th>役割</th></tr></thead>
+<tbody>
+<tr><td>Register</td><td>演算の対象や結果を保持する</td></tr>
+<tr><td>ALU</td><td>整数演算と論理演算を行う</td></tr>
+<tr><td>FPU</td><td>浮動小数点演算を行う</td></tr>
+<tr><td>Program Counter</td><td>実行位置を管理する</td></tr>
+<tr><td>Cache</td><td>頻繁に使うデータや命令を保持する</td></tr>
+<tr><td>Decoder</td><td>機械語の命令を解釈する</td></tr>
+<tr><td>MMU</td><td>仮想アドレスの変換などを担う</td></tr>
+</tbody>
+</table>
+
+<h3>命令実行サイクル</h3>
+
+<div class="para">
+<p>CPUは、次の4つの段階を繰り返して命令を実行します。</p>
+</div>
+
+<ol class="phase">
+<li><b>Fetch</b><span>メモリから次の命令を取得します。</span></li>
+<li><b>Decode</b><span>取得した命令が何をする命令かを解釈します。</span></li>
+<li><b>Execute</b><span>演算などを実行します。</span></li>
+<li><b>Write Back</b><span>結果をレジスタなどに書き戻します。</span></li>
+</ol>
+
+<div class="para">
+<p>次の3命令を実行してみます。</p>
+<p><code>mov</code>は値を入れる命令、<code>add</code>は足し算をする命令で、どちらも左側が結果の置き場所です。</p>
+</div>
+
+<div class="figure bp-ui anno-ui mc" id="mc-fde"></div>
+<p class="fig-cap">「次へ」を押すと1命令進みます。▶が付いた行が、ripの指す次の命令です。</p>
+
+<div class="para">
+<p>値を入れ、足して、結果が残る、というのがCPUによる計算の基本です。</p>
+<p>レジスタは最初、前に使われた値が残っているだけで、中身は決まっていません。</p>
+</div>
+
+<details>
+<summary>実際の現代のCPUはもっと複雑</summary>
+<div class="para">
+<p>現代のCPUは、複数の命令を並行して処理したり、結果が変わらない範囲で実行の順序を入れ替えたりします。</p>
+<p>Pipelining、Superscalar、Out-of-Order Execution、Branch Prediction、Speculative Executionといった仕組みです。</p>
+<p>これらは、Day 2のMemory Orderingや、Spectreを理解するときに必要になります。</p>
+<p>今日の段階では、1命令ずつ順に実行する基本のモデルで十分です。</p>
+</div>
+</details>
+</section>
+
+<!-- ======================= 1.3 ======================= -->
+<section class="tabp" data-slug="1-3" data-tab="1.3" data-name="レジスタ">
+<h2><span class="n">1.3</span>レジスタとは何か</h2>
+
+<div class="para">
+<p>レジスタは、CPUの内部にある非常に高速な記憶領域です。</p>
+<p>数は少なく、1つに入るのは数値1個です。</p>
+</div>
+
+<pre><code>int x = 10;
+int y = 20;
+int z = x + y;</code></pre>
+
+<div class="para">
+<p>この処理は、概念的には次の命令に変換できます。</p>
+</div>
+
+<pre><code>mov eax, 10
+mov ebx, 20
+add eax, ebx</code></pre>
+
+<div class="para">
+<p>この場合、変数の値はレジスタだけで計算でき、メインメモリへの読み書きは発生しません。</p>
+<p>C++のローカル変数が、必ずメモリのどこかに置かれるわけではないということです。</p>
+</div>
+
+<h3>x86-64の主要なレジスタ</h3>
+
+<table>
+<caption>x86-64の主なレジスタ</caption>
+<thead><tr><th>レジスタ</th><th>主な用途</th></tr></thead>
+<tbody>
+<tr><td>RAX</td><td>演算結果、戻り値</td></tr>
+<tr><td>RBX</td><td>汎用</td></tr>
+<tr><td>RCX</td><td>汎用、カウンタ、引数</td></tr>
+<tr><td>RDX</td><td>汎用、引数</td></tr>
+<tr><td>RDI</td><td>System V ABIの第1整数引数</td></tr>
+<tr><td>RSI</td><td>System V ABIの第2整数引数</td></tr>
+<tr><td>RSP</td><td>Stack Pointer</td></tr>
+<tr><td>RBP</td><td>Frame Pointerとして使える</td></tr>
+<tr><td>RIP</td><td>Instruction Pointer</td></tr>
+<tr><td>R8〜R15</td><td>汎用</td></tr>
+</tbody>
+</table>
+
+<div class="para">
+<p>「戻り値はRAX」「第1引数はRDI」といった用途は、CPUが決めているものではありません。</p>
+<p>ABIやコンパイラの規約として決まっています。</p>
+<p>この規約は<a href="../../function-call/#3-2">Chapter 3</a>で扱います。</p>
+</div>
+
+<h3>RAXとEAXの関係</h3>
+
+<div class="para">
+<p>RAXとEAXは別のレジスタではなく、同じレジスタの異なる範囲を指す名前です。</p>
+</div>
+
+<table>
+<caption>同じレジスタを指す4つの名前</caption>
+<thead><tr><th>名前</th><th>範囲</th></tr></thead>
+<tbody>
+<tr><td>RAX</td><td>64bit全体</td></tr>
+<tr><td>EAX</td><td>下位32bit</td></tr>
+<tr><td>AX</td><td>下位16bit</td></tr>
+<tr><td>AL</td><td>下位8bit</td></tr>
+</tbody>
+</table>
+
+<div class="para">
+<p>C++の<code>int</code>は32bitなので、<code>int</code>の計算にはEAXのような32bitの名前が使われます。</p>
+<p>x86-64には、EAXに書き込むとRAXの上位32bitが0になる、という仕様があります。</p>
+<p>コンパイラは、こうしたCPU固有の性質も最適化に利用します。</p>
+</div>
+</section>
+
+<!-- ======================= 1.4 ======================= -->
+<section class="tabp" data-slug="1-4" data-tab="1.4" data-name="Program Counter">
+<h2><span class="n">1.4</span>Program Counter</h2>
+
+<div class="para">
+<p>Program Counter（PC）は、プログラムの実行位置を表すレジスタです。</p>
+<p>x86-64ではRIPと呼ばれ、次に実行する命令の番地が入っています。</p>
+<p>命令もメモリ上に置かれており、1つずつ番地を持っています。</p>
+</div>
+
+<table>
+<caption>メモリ上に置かれた命令の例</caption>
+<thead><tr><th>番地</th><th>命令</th></tr></thead>
+<tbody>
+<tr><td><code>0x1000</code></td><td><code>mov eax, 10</code></td></tr>
+<tr><td><code>0x1005</code></td><td><code>mov ebx, 20</code></td></tr>
+<tr><td><code>0x100A</code></td><td><code>add eax, ebx</code></td></tr>
+<tr><td><code>0x100C</code></td><td><code>ret</code></td></tr>
+</tbody>
+</table>
+
+<div class="para">
+<p>番地の間隔が一定でないのは、x86-64の命令は種類によって長さが違うためです。</p>
+<p>通常、命令を実行するとRIPは次の命令の番地へ進みます。</p>
+<p>ただし、<code>jmp</code>、<code>call</code>、<code>ret</code>のような命令は、RIPを別の番地に書き換えます。</p>
+</div>
+
+<h3>ループは「戻るジャンプ」でできている</h3>
+
+<div class="para">
+<p>次の図は、<code>eax</code>を0から始めて、2になるまで1ずつ足す処理です。</p>
+<p><code>cmp</code>は2つの値を比べる命令です。</p>
+<p><code>jl</code>は、直前の比較で左側のほうが小さかったときだけ、指定した番地へ飛ぶ命令です。</p>
+</div>
+
+<div class="figure bp-ui anno-ui mc" id="mc-loop"></div>
+<p class="fig-cap">4手目でripが前の番地0x1005に戻り、同じ命令がもう一度実行されます。</p>
+
+<div class="para">
+<p>C++で書けば、これは<code>for</code>や<code>while</code>のループです。</p>
+<p>プログラムにおけるif、for、while、関数呼び出し、returnは、機械語ではすべて、条件付きまたは無条件の実行位置の変更として実現されます。</p>
+</div>
+
+<h3>実行を中断して再開するには</h3>
+
+<div class="para">
+<p>OSが、あるプログラムを途中で止めて、別のプログラムを実行したくなったとします。</p>
+<p>あとで続きから再開するには、少なくとも次の情報を保存しておく必要があります。</p>
+</div>
+
+<ul>
+<li>どこまで実行したか（RIP）</li>
+<li>レジスタに何が入っていたか</li>
+<li>スタックがどこにあるか（RSP）</li>
+</ul>
+
+<div class="para">
+<p>これがDay 2で扱うContext Switchにつながります。</p>
+</div>
+</section>
+
+<!-- ======================= 1.5 ======================= -->
+<section class="tabp" data-slug="1-5" data-tab="1.5" data-name="速度差">
+<h2><span class="n">1.5</span>CPUとメモリの速度差</h2>
+
+<div class="para">
+<p>コンピュータには、速さと容量の異なる記憶装置が階層になって存在します。</p>
+<p>上にあるものほど高速で小容量、下にあるものほど低速で大容量です。</p>
+</div>
+
+<table>
+<caption>記憶装置の階層</caption>
+<thead><tr><th>階層</th><th>場所</th><th>アクセス時間の目安</th></tr></thead>
+<tbody>
+<tr><td>レジスタ</td><td>CPUの中</td><td>ほぼ待ちなし</td></tr>
+<tr><td>L1 Cache</td><td>CPUコアの中</td><td>約1ナノ秒</td></tr>
+<tr><td>L2 Cache</td><td>CPUコアの中</td><td>数ナノ秒</td></tr>
+<tr><td>L3 Cache</td><td>コア間で共有</td><td>10ナノ秒台</td></tr>
+<tr><td>DRAM</td><td>メインメモリ</td><td>約100ナノ秒</td></tr>
+<tr><td>SSDなどのストレージ</td><td>CPUの外</td><td>数十マイクロ秒以上</td></tr>
+</tbody>
+</table>
+
+<div class="para">
+<p>時間は機種によって変わる大まかな目安ですが、L1 Cacheとメインメモリのあいだには100倍ほどの差があります。</p>
+<p>CPUは、メインメモリから読んだデータを周辺のデータごとキャッシュに載せ、次のアクセスに備えます。</p>
+<p>このまとまりの単位をキャッシュラインと呼び、一般に64バイトです。</p>
+</div>
+
+<h3>同じO(n)でも速さが違う</h3>
+
+<div class="para">
+<p>100万個の整数を合計する処理を、配列と連結リストで書きます。</p>
+</div>
+
+<pre><code>for (int i = 0; i &lt; n; i++) {
+    sum += array[i];
+}</code></pre>
+
+<pre><code>while (node != nullptr) {
+    sum += node-&gt;value;
+    node = node-&gt;next;
+}</code></pre>
+
+<div class="para">
+<p>どちらも計算量はO(n)ですが、実行時間は大きく違うことがあります。</p>
+</div>
+
+<!--FIG:cache-->
+<p class="fig-cap">配列は連続したメモリに並び、連結リストのノードは別々の場所に置かれます。</p>
+
+<div class="para">
+<p>配列の要素は隣り合っているので、1つ読むと続きの要素も同じキャッシュラインに載ります。</p>
+<p>次に読む番地も予測しやすく、CPUが先回りして読み込めます。</p>
+<p>連結リストでは、次のノードの番地は、いまのノードを読み込むまで分かりません。</p>
+<p>ノードがメモリ上に散らばっていると、1つ進むたびにメインメモリまで読みに行くことになります。</p>
+<p>ポインタを順にたどっていくこの動作を、Pointer Chasingと呼びます。</p>
+</div>
+
+<h3>V8を読むときの見方</h3>
+
+<div class="para">
+<p>V8のデータ構造を読むときは、計算量に加えて次の点も見ます。</p>
+</div>
+
+<ul>
+<li>メモリ上で連続しているか</li>
+<li>ポインタを何回たどるか</li>
+<li>キャッシュに収まりやすいか</li>
+<li>メモリ確保が何回発生するか</li>
+</ul>
+
+<div class="para">
+<p>これは、<a href="../ch6-v8-reading/#6-2">Chapter 6</a>とDay 6で扱うMicrotaskQueueが配列を使っている理由にも関係します。</p>
+</div>
+</section>
+
+<!-- ======================= Checkpoint ======================= -->
+<section class="tabp" data-slug="check" data-tab="CP" data-name="Checkpoint 1">
+<h2><span class="n">CHECKPOINT 1</span>理解の確認</h2>
+
+<div class="para">
+<p>自分の言葉で答えてから、答えを開いて比べてください。</p>
+</div>
+
+<h3>1. レジスタとメインメモリの違いは何か</h3>
+<details>
+<summary>答えを見る</summary>
+<div class="para">
+<p>レジスタはCPUの内部にあり、数は十数個と少ないものの、待ち時間なしに読み書きできます。</p>
+<p>メインメモリはCPUの外にあり、容量は大きい代わりに、読み書きに時間がかかります。</p>
+<p>レジスタは名前で指定し、メモリは番地で指定します。</p>
+</div>
+</details>
+
+<h3>2. CPUはどのように次の命令を決めるのか</h3>
+<details>
+<summary>答えを見る</summary>
+<div class="para">
+<p>Program Counter（x86-64ではRIP）に入っている番地の命令を実行します。</p>
+<p>通常は、実行するたびに次の命令の番地へ進みます。</p>
+<p><code>jmp</code>、<code>call</code>、<code>ret</code>などの命令が、Program Counterを別の番地に書き換えることで、分岐や関数呼び出しが起きます。</p>
+</div>
+</details>
+
+<h3>3. なぜ同じO(n)でも実行速度が異なるのか</h3>
+<details>
+<summary>答えを見る</summary>
+<div class="para">
+<p>計算量は処理の回数を数えているだけで、1回のメモリアクセスにかかる時間を数えていないからです。</p>
+<p>連続したメモリを順に読む処理はキャッシュに載りやすく、1回あたりが速くなります。</p>
+<p>ポインタをたどって散らばった場所を読む処理は、キャッシュに載っていないことが多く、1回あたりが遅くなります。</p>
+</div>
+</details>
+
+<h3>4. C++のローカル変数は必ずメモリ上に存在するのか</h3>
+<details>
+<summary>答えを見る</summary>
+<div class="para">
+<p>存在するとは限りません。</p>
+<p>コンパイラは、ローカル変数をレジスタだけに置くことがあります。</p>
+<p>最適化の結果、変数そのものが消えて、計算の途中の値としてしか残らないこともあります。</p>
+</div>
+</details>
+</section>

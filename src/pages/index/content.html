@@ -1,0 +1,112 @@
+
+<h1>Day 1｜プログラムはどう実行されるのか</h1>
+<p class="sub">Road to V8 — Winter Bootcamp 2026 ／ 目安5時間 ／ V8を読み始める前の前提知識</p>
+
+<div class="lead">
+<p>Day 1のテーマは、普段書いているプログラムと、CPUが実際に実行している処理のあいだを埋めることです。</p>
+<p>章ごとにページを分けてあり、各ページは節ごとのタブになっています。</p>
+<p>命令の動きが理解の中心になる箇所には、1命令ずつ進めてレジスタやスタックの変化を見られる図があります。</p>
+</div>
+
+<h2><span class="n">GOAL</span>この日に答えられるようになる問い</h2>
+
+<pre><code>int add(int a, int b) {
+    int sum = a + b;
+    return sum;
+}
+
+int main() {
+    int x = add(1, 2);
+    return x;
+}</code></pre>
+
+<div class="para">
+<p>このコードについて、次の問いに答えられるようになることが目標です。</p>
+</div>
+
+<ul>
+<li><code>a</code>と<code>b</code>は物理的にどこに存在するのか</li>
+<li>CPUはどうやって<code>add</code>の実行を開始するのか</li>
+<li>CPUはなぜ<code>main</code>に戻ってこられるのか</li>
+<li><code>sum</code>はいつメモリに確保され、いつ解放されるのか</li>
+<li>なぜ関数を再帰的に呼び出すとStack Overflowするのか</li>
+<li>コンパイラの最適化によって何が変わるのか</li>
+<li>Goのgoroutineはなぜスタックを移動できるのか</li>
+</ul>
+
+<div class="para">
+<p>最終的には、JavaScriptの関数を実行するときにV8が何を管理しなければならないのかを考えます。</p>
+</div>
+
+<h2><span class="n">CHAPTERS</span>章の一覧</h2>
+
+<table>
+<caption>Day 1の時間割</caption>
+<thead><tr><th>章</th><th>内容</th><th class="num">目安</th></tr></thead>
+<tbody>
+<tr><td><a href="day1/ch0-setup/">Chapter 0 V8の開発環境構築</a></td><td>depot_tools、ソースの取得、d8のDebugビルド</td><td class="num">20分</td></tr>
+<tr><td><a href="day1/ch1-cpu/">Chapter 1 CPUは何をしているのか</a></td><td>機械語、命令実行サイクル、レジスタ、Program Counter、キャッシュ</td><td class="num">40分</td></tr>
+<tr><td><a href="day1/ch2-memory/">Chapter 2 メモリとアドレス空間</a></td><td>仮想メモリ、プロセスのメモリ配置、StackとHeap、アライメント</td><td class="num">40分</td></tr>
+<tr><td><a href="function-call/">Chapter 3 関数呼び出しの正体</a></td><td>ABI、Stack Pointer、CALLとRET、Stack Frame、Goのスタック移動</td><td class="num">45分</td></tr>
+<tr><td><a href="day1/ch4-cpp/">Chapter 4 V8を読むためのC++</a></td><td>ポインタと参照、const、RAII、テンプレート、ビット演算、マクロ</td><td class="num">55分</td></tr>
+<tr><td><a href="day1/ch5-asm/">Chapter 5 Hands-on：アセンブリを読む</a></td><td>最適化の有無でアセンブリを比べ、デバッガでレジスタを観察する</td><td class="num">40分</td></tr>
+<tr><td><a href="day1/ch6-v8-reading/">Chapter 6 初めてのV8コードリーディング</a></td><td>d8の実行、Bytecode、MicrotaskQueueのリングバッファ</td><td class="num">20分</td></tr>
+<tr><td><a href="day1/ch7-contribution/">Chapter 7 Contribution Research</a></td><td>V8の開発プロセス、実際のCLを5件読む</td><td class="num">30分</td></tr>
+<tr><td><a href="day1/ch8-exam/">Chapter 8 修了試験</a></td><td>12問の試験、補助教材、成果物チェックリスト</td><td class="num">10分</td></tr>
+</tbody>
+</table>
+
+<div class="para">
+<p>V8のビルドには時間がかかるので、Chapter 0でビルドを始めてから、待っているあいだにChapter 1以降を進めます。</p>
+</div>
+
+<h2><span class="n">TARGET</span>理解度の目標</h2>
+
+<table>
+<caption>領域ごとの目標</caption>
+<thead><tr><th>領域</th><th>目標</th></tr></thead>
+<tbody>
+<tr><td>CPU</td><td>簡単なアセンブリを読める</td></tr>
+<tr><td>メモリ</td><td>ポインタの指す先と寿命を説明できる</td></tr>
+<tr><td>Stack</td><td>関数呼び出しを図示できる</td></tr>
+<tr><td>C++</td><td>V8の簡単な実装を読める</td></tr>
+<tr><td>V8</td><td>d8をビルドして実行できる</td></tr>
+<tr><td>OSS</td><td>既存CLの変更理由を読み取れる</td></tr>
+</tbody>
+</table>
+
+<h2><span class="n">TAKEAWAY</span>今日いちばん持ち帰ること</h2>
+
+<div class="para">
+<p>Chapter 7で読むCLのうち、ゼロレジスタの特殊処理を削除した変更が、この日の内容をよく表しています。</p>
+<p>やっていること自体は単純で、概念的には次の処理が対象です。</p>
+</div>
+
+<pre><code>if (reg == ZERO_REGISTER) {
+    return 0;
+}
+
+return registers[reg];</code></pre>
+
+<div class="para">
+<p>これを、次の1行にできると気づいた、という変更です。</p>
+</div>
+
+<pre><code>return registers[reg];</code></pre>
+
+<div class="para">
+<p>ただし、これをメンテナーに納得してもらうには、次のことを調べて示す必要があります。</p>
+</div>
+
+<ul>
+<li>初期化時に必ず0になる</li>
+<li>すべての書き込み経路で0が維持される</li>
+<li>ほかの特殊ケースが存在しない</li>
+<li>不変条件を検証できる</li>
+<li>実際に性能上の恩恵がある</li>
+</ul>
+
+<div class="para">
+<p>身につけたいのは、この数行の変更が正しいと、根拠を持って説明できる力です。</p>
+<p>V8全体を理解してからでなくても、特定の処理についてこうした調査はできます。</p>
+</div>

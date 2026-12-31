@@ -1,0 +1,244 @@
+
+<h1>Day 1 修了試験</h1>
+<p class="sub">Chapter 8 ／ 目安10分 ／ 資料を閉じて、自分の言葉で説明する</p>
+
+<div class="lead">
+<p>Day 1の内容を、12問で確かめます。</p>
+<p>回答は資料を閉じて、自分の言葉で書いてください。</p>
+<p>カリキュラムの方針に合わせて、このページにも模範解答は載せていません。</p>
+<p>代わりに、各問に「詰まったら見直す場所」を付けています。</p>
+</div>
+
+<div id="tabs-top"></div>
+<div class="tabs doc-tabs bp-ui anno-ui" role="tablist"></div>
+
+<!-- ======================= Part A ======================= -->
+<section class="tabp is-active" data-slug="a" data-tab="A" data-name="CPU・メモリ">
+<h2><span class="n">PART A</span>CPU・メモリ</h2>
+
+<h3>Q1</h3>
+
+<div class="para">
+<p>次のコードの<code>x</code>は、必ずスタック上に確保されるでしょうか。</p>
+<p>理由も説明してください。</p>
+</div>
+
+<pre><code>int foo(int a) {
+    int x = a + 1;
+    return x;
+}</code></pre>
+
+<div class="para">
+<p>見直す場所：<a href="../ch5-asm/#ex2">Chapter 5 Exercise 2</a>の、最適化ありのアセンブリ。</p>
+</div>
+
+<h3>Q2</h3>
+
+<div class="para">
+<p>仮想メモリが存在する理由を、3つ説明してください。</p>
+<p>見直す場所：<a href="../ch2-memory/#2-2">Chapter 2.2</a>。</p>
+</div>
+
+<h3>Q3</h3>
+
+<div class="para">
+<p>次の構造体のサイズを予想してください。</p>
+<p><code>int</code>は4バイト、<code>double</code>は8バイトで、それぞれサイズと同じアライメントを要求するものとします。</p>
+</div>
+
+<pre><code>struct Data {
+    char a;
+    double b;
+    int c;
+};</code></pre>
+
+<div class="para">
+<p>さらに、フィールドの順番を変えて、サイズを小さくしてください。</p>
+<p>見直す場所：<a href="../ch2-memory/#2-5">Chapter 2.5</a>。</p>
+</div>
+</section>
+
+<!-- ======================= Part B ======================= -->
+<section class="tabp" data-slug="b" data-tab="B" data-name="関数呼び出し">
+<h2><span class="n">PART B</span>関数呼び出し</h2>
+
+<h3>Q4</h3>
+
+<div class="para">
+<p>x86-64で、次の命令が行う処理を、RSP・RIP・メモリを使って説明してください。</p>
+</div>
+
+<pre><code>call foo</code></pre>
+
+<div class="para">
+<p>見直す場所：<a href="../../function-call/#3-4">Chapter 3.4</a>。</p>
+</div>
+
+<h3>Q5</h3>
+
+<div class="para">
+<p>関数の実行が終わったとき、スタックに保存していた値をゼロクリアする必要がないのはなぜでしょうか。</p>
+<p>見直す場所：<a href="../../function-call/#3-3">Chapter 3.3</a>。</p>
+</div>
+
+<h3>Q6</h3>
+
+<div class="para">
+<p>Go Runtimeは、なぜgoroutineのスタックを移動できるのでしょうか。</p>
+<p>単純なメモリコピーでは何が問題になるのかも、あわせて説明してください。</p>
+<p>見直す場所：<a href="../../function-call/#3-8">Chapter 3.8</a>。</p>
+</div>
+</section>
+
+<!-- ======================= Part C ======================= -->
+<section class="tabp" data-slug="c" data-tab="C" data-name="C++">
+<h2><span class="n">PART C</span>C++</h2>
+
+<h3>Q7</h3>
+
+<div class="para">
+<p>次のコードの問題点を説明してください。</p>
+</div>
+
+<pre><code>int* create() {
+    int value = 42;
+    return &amp;value;
+}</code></pre>
+
+<div class="para">
+<p>見直す場所：<a href="../ch4-cpp/#4-1">Chapter 4.1</a>と<a href="../../function-call/#3-5">Chapter 3.5</a>。</p>
+</div>
+
+<h3>Q8</h3>
+
+<div class="para">
+<p>RAIIが解決する問題を、Mutexを例に説明してください。</p>
+<p>見直す場所：<a href="../ch4-cpp/#4-3">Chapter 4.3</a>。</p>
+</div>
+
+<h3>Q9</h3>
+
+<div class="para">
+<p>次の式が成り立つ条件を答え、その理由をビット表現を使って説明してください。</p>
+</div>
+
+<pre><code>x % capacity == (x &amp; (capacity - 1))</code></pre>
+
+<div class="para">
+<p>見直す場所：<a href="../ch4-cpp/#4-8">Chapter 4.8</a>。</p>
+</div>
+</section>
+
+<!-- ======================= Part D ======================= -->
+<section class="tabp" data-slug="d" data-tab="D" data-name="V8">
+<h2><span class="n">PART D</span>V8</h2>
+
+<h3>Q10</h3>
+
+<div class="para">
+<p>MicrotaskQueueがリングバッファを使うメリットについて、自分なりの仮説を2つ述べてください。</p>
+<p>見直す場所：<a href="../ch6-v8-reading/#6-2">Chapter 6.2</a>。</p>
+</div>
+
+<h3>Q11</h3>
+
+<div class="para">
+<p>V8のDebugビルドとReleaseビルドを、どう使い分けるでしょうか。</p>
+<p>見直す場所：<a href="../ch0-setup/#0-2">Chapter 0.2</a>。</p>
+</div>
+
+<h3>Q12</h3>
+
+<div class="para">
+<p>V8の冗長な処理を1つ見つけたとします。</p>
+<p>CLを提出するまでに、何を確認するでしょうか。</p>
+<p>見直す場所：<a href="../ch7-contribution/#7-1">Chapter 7.1</a>と、<a href="../ch7-contribution/#7-2">Chapter 7.2</a>のCL 1。</p>
+</div>
+</section>
+
+<!-- ======================= 採点 ======================= -->
+<section class="tabp" data-slug="score" data-tab="採点" data-name="採点基準と補助教材">
+<h2><span class="n">SCORE</span>採点基準と補助教材</h2>
+
+<table>
+<caption>採点基準</caption>
+<thead><tr><th>正答数</th><th>判定</th></tr></thead>
+<tbody>
+<tr><td>11〜12</td><td>十分。Day 2へ進む</td></tr>
+<tr><td>9〜10</td><td>合格。間違えた部分だけ復習する</td></tr>
+<tr><td>7〜8</td><td>理解の浅い領域を補強する</td></tr>
+<tr><td>6以下</td><td>CPUとStack Frameを中心に学び直す</td></tr>
+</tbody>
+</table>
+
+<div class="para">
+<p>模範解答は載せていません。</p>
+<p>書いた回答を誰かに見せて採点してもらうと、理解があいまいな場所が分かります。</p>
+</div>
+
+<h3>補助教材</h3>
+
+<div class="para">
+<p>理解しきれなかった部分を補うための教材です。</p>
+<p>全部を読む必要はありません。</p>
+</div>
+
+<table>
+<caption>補助教材</caption>
+<thead><tr><th>優先度</th><th>教材</th><th>対象</th></tr></thead>
+<tbody>
+<tr><td>S</td><td><a href="https://godbolt.org/">Compiler Explorer</a></td><td>C++とアセンブリの比較</td></tr>
+<tr><td>S</td><td><a href="https://go.dev/src/runtime/stack.go">Go Runtime stack.go</a></td><td>スタック移動の実装</td></tr>
+<tr><td>S</td><td><a href="https://v8.dev/docs">V8 Documentation</a></td><td>V8公式資料</td></tr>
+<tr><td>S</td><td><a href="https://chromium.googlesource.com/v8/v8/+/refs/heads/main/src/execution/microtask-queue.cc">V8 MicrotaskQueue</a></td><td>初回コードリーディング</td></tr>
+<tr><td>A</td><td><a href="https://pages.cs.wisc.edu/~remzi/OSTEP/">Operating Systems: Three Easy Pieces</a></td><td>仮想メモリ・OS</td></tr>
+<tr><td>A</td><td><a href="https://www.learncpp.com/">Learn C++</a></td><td>C++の補完</td></tr>
+<tr><td>A</td><td><a href="https://github.com/ARM-software/abi-aa/blob/main/aapcs64/aapcs64.rst">ARM64 Calling Convention</a></td><td>ARM64 ABI</td></tr>
+<tr><td>B</td><td><a href="https://ocw.mit.edu/courses/6-004-computation-structures-spring-2017/">MIT 6.004 Computation Structures</a></td><td>CPUの動作原理</td></tr>
+</tbody>
+</table>
+</section>
+
+<!-- ======================= チェックリスト ======================= -->
+<section class="tabp" data-slug="checklist" data-tab="✓" data-name="成果物チェックリスト">
+<h2><span class="n">CHECKLIST</span>Day 1 成果物チェックリスト</h2>
+
+<div class="para">
+<p>チェックの状態は、このブラウザの中に保存されます。</p>
+<p>ページを閉じても残ります。</p>
+</div>
+
+<h3>環境構築</h3>
+
+<ul class="checks bp-ui anno-ui">
+<li><label><input type="checkbox" data-ck="env-depot"> depot_toolsのセットアップ</label></li>
+<li><label><input type="checkbox" data-ck="env-checkout"> V8のチェックアウト</label></li>
+<li><label><input type="checkbox" data-ck="env-debug"> Debugビルド</label></li>
+<li><label><input type="checkbox" data-ck="env-d8"> d8の実行</label></li>
+<li><label><input type="checkbox" data-ck="env-bytecode"> Bytecodeの出力</label></li>
+</ul>
+
+<h3>基礎知識</h3>
+
+<ul class="checks bp-ui anno-ui">
+<li><label><input type="checkbox" data-ck="k-cpu"> CPUの命令実行モデルを説明できる</label></li>
+<li><label><input type="checkbox" data-ck="k-vm"> 仮想メモリを説明できる</label></li>
+<li><label><input type="checkbox" data-ck="k-stackheap"> StackとHeapの違いを説明できる</label></li>
+<li><label><input type="checkbox" data-ck="k-call"> 関数呼び出しをアセンブリレベルで説明できる</label></li>
+<li><label><input type="checkbox" data-ck="k-go"> goroutineのスタック移動を説明できる</label></li>
+<li><label><input type="checkbox" data-ck="k-raii"> RAIIとポインタを理解している</label></li>
+<li><label><input type="checkbox" data-ck="k-bit"> 基本的なビット演算を読める</label></li>
+</ul>
+
+<h3>実践</h3>
+
+<ul class="checks bp-ui anno-ui">
+<li><label><input type="checkbox" data-ck="p-asm"> 最適化前後のアセンブリを比較した</label></li>
+<li><label><input type="checkbox" data-ck="p-reg"> デバッガでレジスタを観察した</label></li>
+<li><label><input type="checkbox" data-ck="p-frame"> Stack Frameを観察した</label></li>
+<li><label><input type="checkbox" data-ck="p-mq"> MicrotaskQueueの実装を読んだ</label></li>
+<li><label><input type="checkbox" data-ck="p-hypo"> 設計上の疑問・仮説を3つ以上記録した</label></li>
+<li><label><input type="checkbox" data-ck="p-cl"> CLを5件調査した</label></li>
+<li><label><input type="checkbox" data-ck="p-guide"> Contribution Guideを読んだ</label></li>
+</ul>
+</section>

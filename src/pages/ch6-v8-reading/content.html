@@ -1,0 +1,246 @@
+
+<h1>初めてのV8コードリーディング</h1>
+<p class="sub">Chapter 6 ／ 目安20分 ／ ここまでの知識だけで読める、実際のV8の処理を読む</p>
+
+<div class="lead">
+<p>V8を実際に動かし、そのあと本物のソースコードを1か所読みます。</p>
+<p>読むのは、PromiseのコールバックなどをためておくMicrotaskQueueの、要素を追加する処理です。</p>
+<p>Chapter 4で見たビット演算と配列の知識だけで、かなりの部分が読めます。</p>
+</div>
+
+<div id="tabs-top"></div>
+<div class="tabs doc-tabs bp-ui anno-ui" role="tablist"></div>
+
+<!-- ======================= 6.1 ======================= -->
+<section class="tabp is-active" data-slug="6-1" data-tab="6.1" data-name="d8の実行">
+<h2><span class="n">6.1</span>d8の実行</h2>
+
+<div class="para">
+<p>d8は、V8だけを単体で動かすためのコマンドです。</p>
+<p>ブラウザやNode.jsを介さずに、JavaScriptをV8に直接渡せます。</p>
+<p><a href="../ch0-setup/#0-2">Chapter 0</a>でビルドしたd8を使います。</p>
+<p>V8のルートディレクトリで、d8の場所を変数に入れておきます。</p>
+</div>
+
+<pre><code>D8=out/x64.debug/d8</code></pre>
+
+<div class="para">
+<p>Apple Siliconの場合は次のとおりです。</p>
+</div>
+
+<pre><code>D8=out/arm64.debug/d8</code></pre>
+
+<div class="para">
+<p>まず、動くことを確かめます。</p>
+</div>
+
+<pre><code>"$D8" --version</code></pre>
+
+<pre><code>"$D8" -e 'print(1 + 2)'</code></pre>
+
+<div class="para">
+<p>次に、<code>example.js</code>を作って実行します。</p>
+</div>
+
+<pre><code>// example.js
+
+function add(a, b) {
+    return a + b;
+}
+
+print(add(1, 2));</code></pre>
+
+<pre><code>"$D8" example.js</code></pre>
+
+<div class="para">
+<p>最後に、V8がこの<code>add</code>をどんな命令列に変換したかを表示します。</p>
+</div>
+
+<pre><code>"$D8" --print-bytecode \
+    --print-bytecode-filter=add \
+    example.js</code></pre>
+
+<div class="para">
+<p>表示されるのはBytecodeと呼ばれるものです。</p>
+<p>この段階では、出力の内容を完全に理解できなくてかまいません。</p>
+<p>ただし、Chapter 5で見たCPUの機械語とは別のものだ、という点だけ押さえておきます。</p>
+</div>
+
+<table>
+<caption>CPUの機械語とV8のBytecode</caption>
+<thead><tr><th></th><th>CPUの機械語</th><th>V8のBytecode</th></tr></thead>
+<tbody>
+<tr><td>実行するもの</td><td>CPU</td><td>Ignition Interpreter（V8の中のプログラム）</td></tr>
+<tr><td>命令セット</td><td>x86-64・ARM64など</td><td>V8独自</td></tr>
+<tr><td>レジスタ</td><td>CPUのレジスタ</td><td>仮想レジスタなど</td></tr>
+<tr><td>主な用途</td><td>実際の命令実行</td><td>JavaScriptの中間表現・実行</td></tr>
+</tbody>
+</table>
+
+<div class="para">
+<p>Bytecodeは、CPUが直接実行できる命令ではありません。</p>
+<p>IgnitionというV8の中のプログラムが、Bytecodeを1つずつ読んで、対応する処理を実行します。</p>
+<p>詳細はDay 3で扱います。</p>
+</div>
+</section>
+
+<!-- ======================= 6.2 ======================= -->
+<section class="tabp" data-slug="6-2" data-tab="6.2" data-name="MicrotaskQueueを読む">
+<h2><span class="n">6.2</span>実際のMicrotaskQueueを読む</h2>
+
+<div class="para">
+<p>MicrotaskQueueは、<code>Promise</code>の<code>then</code>に渡したコールバックなどを、実行する順に並べておく待ち行列です。</p>
+<p>対象のファイルは次の2つです。</p>
+</div>
+
+<ul>
+<li><a href="https://chromium.googlesource.com/v8/v8/+/refs/heads/main/src/execution/microtask-queue.h">microtask-queue.h</a></li>
+<li><a href="https://chromium.googlesource.com/v8/v8/+/refs/heads/main/src/execution/microtask-queue.cc">microtask-queue.cc</a></li>
+</ul>
+
+<div class="para">
+<p>ローカルでは、次のコマンドで該当する場所を探せます。</p>
+</div>
+
+<pre><code>git grep -n "MicrotaskQueue::EnqueueMicrotask" \
+    -- src/execution/</code></pre>
+
+<div class="para">
+<p>見つかった関数のうち、<code>Tagged&lt;Microtask&gt;</code>を受け取るものを読みます。</p>
+<p>現在の実装では、MicrotaskQueueはリングバッファを使い、最小容量を8としています。</p>
+<p>容量が足りなくなったときは、基本的に2倍にします。</p>
+<p>容量を2の累乗に保つ理由として、JIT側で剰余計算を容易にすることが、ソースのコメントに書かれています。</p>
+</div>
+
+<h3>単純化したモデル</h3>
+
+<div class="para">
+<p>次のコードは、学習用に単純化した等価なモデルです。</p>
+<p>実物はMicrotaskを扱いますが、ここでは<code>int</code>に置き換えています。</p>
+</div>
+
+<pre><code>class Queue {
+private:
+    int* buffer_ = nullptr;
+
+    int size_ = 0;
+    int capacity_ = 0;
+    int start_ = 0;
+
+public:
+    void Enqueue(int value) {
+        if (size_ == capacity_) {
+            Resize(std::max(8, capacity_ &lt;&lt; 1));
+        }
+
+        int index = (start_ + size_) % capacity_;
+
+        buffer_[index] = value;
+
+        size_++;
+    }
+
+    void Resize(int new_capacity);
+};</code></pre>
+
+<table>
+<caption>4つの変数の役割</caption>
+<thead><tr><th>変数</th><th>意味</th></tr></thead>
+<tbody>
+<tr><td><code>buffer_</code></td><td>要素を入れる配列の先頭を指すポインタ</td></tr>
+<tr><td><code>capacity_</code></td><td>配列に入れられる個数</td></tr>
+<tr><td><code>size_</code></td><td>いま入っている個数</td></tr>
+<tr><td><code>start_</code></td><td>実行順で先頭の要素が入っている位置</td></tr>
+</tbody>
+</table>
+
+<h3>読解問題</h3>
+
+<div class="para">
+<p>4問あります。</p>
+<p>自分の答えを考えてから開いてください。</p>
+</div>
+
+<details>
+<summary>① <code>capacity_ &lt;&lt; 1</code>は何をしているか</summary>
+<div class="para">
+<p><code>capacity_</code>のビットを左に1つずらしています。</p>
+<p>これは2倍にするのと同じです。</p>
+<p>たとえば8は2進数で<code>1000</code>で、左に1つずらすと<code>10000</code>、つまり16になります。</p>
+<p>ビット演算は<a href="../ch4-cpp/#4-8">Chapter 4.8</a>で扱いました。</p>
+</div>
+</details>
+
+<details>
+<summary>② <code>std::max(8, capacity_ &lt;&lt; 1)</code>で、なぜ8との比較が必要なのか</summary>
+<div class="para">
+<p>最初の<code>capacity_</code>は0だからです。</p>
+<p>0を2倍しても0のままなので、2倍にするだけでは容量がいつまでも増えません。</p>
+<p><code>std::max</code>は2つの値の大きいほうを返すので、最初の1回は8になり、そのあとは16、32と倍になっていきます。</p>
+</div>
+</details>
+
+<details>
+<summary>③ <code>(start_ + size_) % capacity_</code>で、なぜ<code>size_</code>をそのままindexにしないのか</summary>
+<div class="para">
+<p>先頭の要素が、配列の0番目にあるとは限らないからです。</p>
+<p>要素を取り出すたびに、先頭の位置<code>start_</code>は後ろへ進みます。</p>
+<p>新しい要素が入る位置は、先頭の位置から<code>size_</code>個進んだところです。</p>
+<p>その位置が配列の終わりを越えたら、<code>%</code>で余りを取って、配列の先頭側へ回り込ませます。</p>
+</div>
+</details>
+
+<details>
+<summary>④ capacity = 8、start = 6、size = 4のとき、新しい要素Eはどこに入るか</summary>
+<div class="para">
+<p>index 2に入ります。</p>
+<p>計算は (6 + 4) % 8 = 10 % 8 = 2 です。</p>
+<p>下の図で「追加」を押すと確かめられます。</p>
+</div>
+</details>
+
+<h3>リングバッファ</h3>
+
+<div class="para">
+<p>次の図は、読解問題④の状態から始まります。</p>
+<p>A、Bは配列の終わりに、C、Dは配列の先頭に入っていますが、実行する順番はA、B、C、Dです。</p>
+</div>
+
+<div class="figure bp-ui anno-ui rb" id="rb-queue"></div>
+<p class="fig-cap">配列の終わりまで来たら先頭へ回り込みます。配列の両端がつながった輪のように扱うので、Ring Bufferと呼びます。</p>
+
+<div class="para">
+<p>「先頭を取り出す」を押すと、<code>start</code>が1つ進むだけで、ほかの要素は動きません。</p>
+<p>ふつうの配列で先頭を取り除くと、残りの要素をすべて1つずつ前へ詰める必要があります。</p>
+<p>リングバッファでは、先頭の位置を表す数字を1つ変えるだけで済みます。</p>
+</div>
+
+<div class="note">
+<b>剰余とビット演算</b>
+<p>容量が2の累乗のとき、<code>x % capacity</code>は<code>x &amp; (capacity - 1)</code>と同じ結果になります。</p>
+<p>割り算より、ANDのほうがずっと速く計算できます。</p>
+<p>容量を2の累乗に保つという決まりは、ここにつながっています。</p>
+</div>
+
+<h3>研究課題</h3>
+
+<div class="para">
+<p>ここからは、すぐに答えを調べずに、まず仮説を立てます。</p>
+<p>そのため、このページにも答えは載せていません。</p>
+<p>7つのうち3つに仮説を立てられれば十分です。</p>
+</div>
+
+<ol>
+<li>なぜ<code>std::list</code>を使わないのか。</li>
+<li>なぜ<code>std::deque</code>を使わないのか。</li>
+<li>なぜ容量を1つずつ増やさないのか。</li>
+<li>なぜ最小容量が8なのか。</li>
+<li>なぜC++側では<code>%</code>を使っているのに、JIT側の剰余計算を意識しているのか。</li>
+<li>キューから要素を取り出したあと、そのメモリはどうなるのか。</li>
+<li>キューを拡張するとき、既存のMicrotaskの実行順序はどう維持されるのか。</li>
+</ol>
+
+<div class="para">
+<p>仮説は「たぶんこうだ」で終わらせず、「ソースのどこを見れば確かめられるか」まで書いておくと、あとで検証できます。</p>
+</div>
+</section>

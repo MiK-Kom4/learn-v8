@@ -1,0 +1,827 @@
+
+<h1>関数呼び出しの正体</h1>
+<p class="sub">2026-12-28 ／ Chapter 3の内容を、命令1つずつの動きで追う ／ アセンブリをこれから読む人向け</p>
+
+<div class="lead">
+<p>CPUには「関数」という仕組みがなく、命令を1つずつ順に実行するだけです。</p>
+<p>関数呼び出しは、レジスタとスタックの使い方についての約束を、いくつかの命令で守ることで成り立っています。</p>
+<p>この文書は節ごとにタブを分けてあり、3.3から3.5には、命令を1つ進めるたびにレジスタとスタックがどう変わるかを見られる図があります。</p>
+</div>
+
+<div id="tabs-top"></div>
+<div class="tabs doc-tabs bp-ui anno-ui" role="tablist"></div>
+
+<!-- ======================= 3.1 ======================= -->
+<section class="tabp is-active" data-slug="3-1" data-tab="3.1" data-name="必要なもの">
+<h2><span class="n">3.1</span>関数呼び出しに必要なもの</h2>
+
+<div class="para">
+<p>次のCのプログラムを考えます。</p>
+</div>
+
+<pre><code>int add(int a, int b) {
+    return a + b;
+}
+
+int main() {
+    int x = add(1, 2);
+    return x * 3;
+}</code></pre>
+
+<div class="para">
+<p>mainがaddを呼び、addが3を返し、mainが続きを実行して9を返します。</p>
+<p>CPUができるのは、レジスタやメモリの値を動かすこと、計算すること、次に実行する場所を変えることだけです。</p>
+<p>この材料だけで関数呼び出しを組み立てるには、次の5つを実現する必要があります。</p>
+</div>
+
+<table>
+<caption>関数呼び出しに必要な5つのこと</caption>
+<thead><tr><th>必要なこと</th><th>実現のしかた</th><th>扱う節</th></tr></thead>
+<tbody>
+<tr><td>1. 引数を渡す</td><td>決められたレジスタに値を入れておく</td><td>3.2</td></tr>
+<tr><td>2. 呼び出し先に実行位置を移す</td><td><code>call</code>命令で飛ぶ</td><td>3.4</td></tr>
+<tr><td>3. 呼び出し元に戻る位置を保存する</td><td><code>call</code>が戻り先の番地をスタックに置く</td><td>3.3、3.4</td></tr>
+<tr><td>4. 計算結果を受け渡す</td><td>決められたレジスタに結果を入れて戻る</td><td>3.2</td></tr>
+<tr><td>5. 呼び出し元の必要な状態を復元する</td><td>使うレジスタの値をスタックに退避し、戻る前に戻す</td><td>3.5、3.6</td></tr>
+</tbody>
+</table>
+
+<div class="para">
+<p>「どのレジスタに引数を入れるか」「どのレジスタを誰が元に戻すか」は、CPUが決めているわけではありません。</p>
+<p>プログラム同士の約束として決まっており、この約束をCalling Convention（呼び出し規約）と呼びます。</p>
+</div>
+
+<div class="note">
+<b>この章がつながる先</b>
+<p>スタックに積まれた戻り先の列が、JavaScriptのCall Stackの実体です。</p>
+<p>レジスタの値を退避して別の実行に切り替える操作は、OSのContext SwitchやGoのgoroutineの切り替えと同じ発想です。</p>
+<p>スタックの中のどれがポインタかを知る必要があるという3.8の話は、V8のGCにそのまま出てきます。</p>
+</div>
+</section>
+
+<!-- ======================= 3.2 ======================= -->
+<section class="tabp" data-slug="3-2" data-tab="3.2" data-name="ABI">
+<h2><span class="n">3.2</span>Calling ConventionとABI</h2>
+
+<div class="para">
+<p>ABIはApplication Binary Interfaceの略で、コンパイル済みのプログラム同士が連携するための規約です。</p>
+<p>mainとaddが別々のファイルで、別々にコンパイルされたとします。</p>
+<p>mainが引数を置いた場所と、addが引数を読みに行く場所が一致していなければ、呼び出しは成り立ちません。</p>
+<p>ABIはこの場所を決めており、Calling ConventionはABIの一部です。</p>
+</div>
+
+<h3>x86-64 System V ABI</h3>
+
+<div class="para">
+<p>LinuxやIntel Macで使われる規約です。</p>
+<p>整数とポインタの引数は、次のレジスタに順に入れます。</p>
+</div>
+
+<table>
+<caption>x86-64 System V ABIの引数と戻り値</caption>
+<thead><tr><th>渡すもの</th><th>置き場所</th></tr></thead>
+<tbody>
+<tr><td>第1引数</td><td>RDI</td></tr>
+<tr><td>第2引数</td><td>RSI</td></tr>
+<tr><td>第3引数</td><td>RDX</td></tr>
+<tr><td>第4引数</td><td>RCX</td></tr>
+<tr><td>第5引数</td><td>R8</td></tr>
+<tr><td>第6引数</td><td>R9</td></tr>
+<tr><td>7個目以降の整数引数</td><td>通常はスタック</td></tr>
+<tr><td>整数の戻り値</td><td>RAX</td></tr>
+</tbody>
+</table>
+
+<div class="para">
+<p><code>add(1, 2)</code>の呼び出しは、概念的には次の3命令になります。</p>
+</div>
+
+<pre><code>mov edi, 1      ; 第1引数の1を置く
+mov esi, 2      ; 第2引数の2を置く
+call add        ; addへ飛ぶ</code></pre>
+
+<div class="para">
+<p>呼び出される側のaddは、約束どおりの場所から引数を読み、結果を戻り値の場所に置きます。</p>
+</div>
+
+<pre><code>add:
+    mov eax, edi    ; eax = 第1引数
+    add eax, esi    ; eax += 第2引数
+    ret             ; 呼び出し元へ戻る。戻り値はeaxにある</code></pre>
+
+<div class="note">
+<b>RDIとEDIの関係</b>
+<p>EDIは、64bitのレジスタRDIの下位32bitを指す名前です。</p>
+<p>Cの<code>int</code>は32bitなので、ここではEDI、ESI、EAXを使っています。</p>
+<p>レジスタそのものは、RDI、RSI、RAXと同じものです。</p>
+</div>
+
+<h3>ARM64の場合</h3>
+
+<div class="para">
+<p>Apple Siliconで動くプログラムは、ARM64の規約に従います。</p>
+<p>考え方は同じで、使うレジスタと命令の名前が違います。</p>
+</div>
+
+<table>
+<caption>x86-64 System VとARM64の対応</caption>
+<thead><tr><th>用途</th><th>x86-64 System V</th><th>ARM64</th></tr></thead>
+<tbody>
+<tr><td>第1整数引数</td><td>RDI</td><td>X0</td></tr>
+<tr><td>第2整数引数</td><td>RSI</td><td>X1</td></tr>
+<tr><td>整数引数に使うレジスタの数</td><td>6</td><td>8</td></tr>
+<tr><td>整数の戻り値</td><td>RAX</td><td>X0</td></tr>
+<tr><td>Stack Pointer</td><td>RSP</td><td>SP</td></tr>
+<tr><td>Frame Pointer</td><td>RBP</td><td>X29</td></tr>
+<tr><td>戻り先の置き場所</td><td><code>call</code>がスタックに置く</td><td><code>bl</code>がレジスタX30に置く</td></tr>
+<tr><td>関数呼び出しの命令</td><td><code>call</code></td><td><code>bl</code></td></tr>
+<tr><td>復帰の命令</td><td><code>ret</code></td><td><code>ret</code></td></tr>
+</tbody>
+</table>
+
+<div class="para">
+<p>ARM64では、addは次のようになります。</p>
+</div>
+
+<pre><code>add:
+    add w0, w0, w1  ; w0 = w0 + w1（w0はX0の下位32bit）
+    ret             ; X30に入っている番地へ戻る</code></pre>
+
+<div class="para">
+<p>第1引数と戻り値が同じX0なので、移し替える命令が要りません。</p>
+<p>同じCのコードでも、CPUアーキテクチャとABIによって、実現する命令列は変わります。</p>
+<p>ARM64の規約の原文は<a href="https://github.com/ARM-software/abi-aa/blob/main/aapcs64/aapcs64.rst">AAPCS64</a>にあります。</p>
+</div>
+
+<details>
+<summary>ARM64で戻り先をレジスタに置くと、関数の中で別の関数を呼べるのか</summary>
+<div class="para">
+<p><code>bl</code>は呼ぶたびにX30を上書きします。</p>
+<p>そのため、中で別の関数を呼ぶ関数は、最初に自分のX30をスタックに退避し、戻る前に元に戻します。</p>
+<p>ほかの関数を呼ばない関数は退避が要らないので、スタックにまったく触らずに済みます。</p>
+</div>
+</details>
+</section>
+
+<!-- ======================= 3.3 ======================= -->
+<section class="tabp" data-slug="3-3" data-tab="3.3" data-name="Stack Pointer">
+<h2><span class="n">3.3</span>Stack Pointer</h2>
+
+<div class="para">
+<p>ここからはx86-64を例にします。</p>
+<p>戻り先や退避した値を置く場所がスタックで、その先端を指すレジスタがStack Pointerです。</p>
+</div>
+
+<h3>スタックはメモリのどこにあるか</h3>
+
+<div class="para">
+<p>プロセスが使うメモリを、低位アドレスを上にして縦に並べます。</p>
+<p>上のほうには<code>.text</code>や<code>.rodata</code>といったプログラム本体があり、その下にheapがあります。</p>
+<p>スタックはいちばん下、高位アドレスの側に置かれます。</p>
+</div>
+
+<!--FIG:memmap-->
+<p class="fig-cap">プロセスのメモリ配置。上が低位アドレス、下が高位アドレスです。</p>
+
+<div class="para">
+<p>heapは高位アドレスへ向かって伸び、スタックは低位アドレスへ向かって伸びます。</p>
+<p>この図ではスタックは下から上へ積み上がりますが、アドレスの数値は積むたびに小さくなります。</p>
+</div>
+
+<h3>登場するもの</h3>
+
+<div class="para">
+<p>レジスタは、CPUの中にある、数値を1つ入れておく箱です。</p>
+</div>
+
+<table>
+<caption>この節に登場するもの</caption>
+<thead><tr><th>名前</th><th>正体</th><th>中身の例</th></tr></thead>
+<tbody>
+<tr><td>rax、rbx</td><td>計算に使うレジスタ。何を入れてもよい</td><td class="num">42、7</td></tr>
+<tr><td>rsp</td><td>レジスタの1つ。中身はスタックの先端の番地と決まっている</td><td class="num">0x1000</td></tr>
+<tr><td>メモリ</td><td>番地（アドレス）が付いた箱の並び</td><td class="num">0x0FF8番地、0x1000番地</td></tr>
+</tbody>
+</table>
+
+<div class="para">
+<p>raxとrbxは、スタックの位置とは関係がありません。</p>
+<p>スタックの先端を指しているレジスタはrspだけです。</p>
+<p>rspから高位アドレスの側が使用中の領域で、rspより低位アドレスの側は未使用の領域です。</p>
+</div>
+
+<h3>pushは値を1個置く</h3>
+
+<div class="para">
+<p><code>push</code>は、CPUが持っている命令の名前です。</p>
+<p><code>push rax</code>は「raxに入っている値をスタックに1個置け」という意味になります。</p>
+<p>関数を呼び出す命令ではなく、8バイトの値を1個置くだけの小さな操作です。</p>
+<p>64bitレジスタのpushは、概念的には次の2つの動作です。</p>
+</div>
+
+<pre><code>rsp -= 8;
+memory[rsp] = rax;</code></pre>
+
+<div class="para">
+<p>先にrspを8減らし、新しくrspが指した場所へ値を書きます。</p>
+<p><code>memory</code>は、メモリ全体を、番地を添字にした1本の配列に見立てたものです。</p>
+<p>rspに入っているのは番地なので、<code>memory[rsp]</code>は「rspが指す番地の中身」を表します。</p>
+<p>書かれるのは値のコピーで、rax自身の中身は変わりません。</p>
+</div>
+
+<h3>popは先端から1個取り出す</h3>
+
+<div class="para">
+<p><code>pop rax</code>は、スタックの先端にある値を1個取り出してraxに入れる命令です。</p>
+</div>
+
+<pre><code>rax = memory[rsp];
+rsp += 8;</code></pre>
+
+<div class="para">
+<p>pushは場所を空けてから書き、popは読んでから場所を返すので、2つの動作の順番が逆になっています。</p>
+<p>popで出てくるのは、いつも最後にpushした値です。</p>
+</div>
+
+<h3>なぜスタックに置くのか</h3>
+
+<div class="para">
+<p>値をスタックに置くのは、あとで取り戻すためです。</p>
+<p>レジスタは数が少なく、計算のたびに使い回されます。</p>
+<p>レジスタを別の用途に使う前にpushしておけば、あとでpopして元の値に戻せます。</p>
+<p>次の図は、raxに42、rbxに7が入り、RSPが0x1000の状態から始まります。</p>
+</div>
+
+<div class="figure bp-ui anno-ui mc" id="mc-pushpop"></div>
+<p class="fig-cap">「次へ」を押すと命令が1つ進みます。実線の枠が使用中、破線の枠が未使用です。</p>
+
+<div class="para">
+<p>2回のpopが終わると、RSPは最初の値に戻り、raxとrbxも元の42と7に戻ります。</p>
+<p>popのあとも、破線の枠の中に値が残っていることに注目してください。</p>
+</div>
+
+<h3>確保と解放はrspの足し引きで済む</h3>
+
+<div class="para">
+<p>スタックのどこまでが使用中かは、rspの値だけで決まっています。</p>
+<p>そのため、スタックに32バイトの領域を確保するには、rspを32減らすだけで足ります。</p>
+</div>
+
+<pre><code>sub rsp, 32</code></pre>
+
+<div class="para">
+<p>pushを4回したときと同じ位置までrspが動きますが、値は何も書きません。</p>
+<p>空いた32バイトが、ローカル変数などの置き場になります。</p>
+<p>解放するときは、同じ数を足して戻します。</p>
+</div>
+
+<pre><code>add rsp, 32</code></pre>
+
+<div class="para">
+<p>解放のときに、メモリの内容をクリアする必要はありません。</p>
+<p>rspが通り過ぎた領域は未使用として扱われるだけで、書かれていた値はそのまま残ります。</p>
+<p>Cで初期化していないローカル変数を読むとでたらめな値が出るのは、このためです。</p>
+</div>
+
+<details>
+<summary>確保する量が32バイトちょうどにならない場合</summary>
+<div class="para">
+<p>System V ABIは、<code>call</code>の直前にrspを16の倍数に揃えるよう求めます。</p>
+<p>このためコンパイラは、必要な量より多めにrspを動かすことがあります。</p>
+<p>逆に、ほかの関数を呼ばない関数は、rspを動かさずにrspの下128バイト（red zone）を使えます。</p>
+</div>
+</details>
+</section>
+
+<!-- ======================= 3.4 ======================= -->
+<section class="tabp" data-slug="3-4" data-tab="3.4" data-name="CALLとRET">
+<h2><span class="n">3.4</span>CALLとRET</h2>
+
+<h3>ripは次に実行する命令を指す</h3>
+
+<div class="para">
+<p>命令もデータと同じくメモリ上に置かれていて、1つずつ番地を持っています。</p>
+<p>CPUには<code>rip</code>というレジスタがあり、次に実行する命令の番地が入っています。</p>
+<p>CPUは「ripの番地にある命令を実行し、ripを次の命令へ進める」ことを繰り返します。</p>
+<p>ripに別の番地を入れれば、そこから実行が続きます。</p>
+<p>これがジャンプで、<code>jmp</code>命令はripを書き換えるだけの命令です。</p>
+</div>
+
+<h3>callは戻り先を置いてから飛ぶ</h3>
+
+<div class="para">
+<p>3.1のプログラムのうち、mainがaddを呼ぶ部分は次の命令列になります。</p>
+<p>左の数字は、その命令が置かれている番地です。</p>
+</div>
+
+<pre><code>0x1000: mov edi, 1
+0x1005: mov esi, 2
+0x100A: call add
+0x100F: imul eax, eax, 3</code></pre>
+
+<div class="para">
+<p>addの先頭は0x2000番地にあるとします。</p>
+<p><code>call add</code>を実行すると、概念的には次のことが起きます。</p>
+</div>
+
+<pre><code>rsp -= 8;
+memory[rsp] = 0x100F;   // callの次の命令の番地
+rip = 0x2000;           // addの先頭</code></pre>
+
+<div class="para">
+<p>前半の2行は、3.3のpushと同じ動作です。</p>
+<p>つまりcallは、「戻り先の番地をpushする」と「関数の先頭へジャンプする」を1命令にまとめたものです。</p>
+<p>jmpとの違いは、戻り先をスタックに残すかどうかだけです。</p>
+</div>
+
+<h3>retは置いてあった番地へ戻る</h3>
+
+<div class="para">
+<p><code>ret</code>は次の動作をします。</p>
+</div>
+
+<pre><code>rip = memory[rsp];
+rsp += 8;</code></pre>
+
+<div class="para">
+<p>スタックの先端から値を1個popし、それをripに入れます。</p>
+<p>callが置いた0x100Fがそこにあれば、実行はmainの続きに戻ります。</p>
+</div>
+
+<h3>通して実行する</h3>
+
+<div class="para">
+<p>次の図で、mainからaddを呼んで戻るまでを1命令ずつ追えます。</p>
+<p>命令の番地と紛れないよう、図ではスタックを0x7FF0のあたりに置いています。</p>
+</div>
+
+<div class="figure bp-ui anno-ui mc" id="mc-call"></div>
+<p class="fig-cap">塗られた行がいま実行した命令で、▶が付いた行がripの指す次の命令です。</p>
+
+<div class="para">
+<p>CPUは「どの関数から呼ばれたか」を関数名で覚えているわけではありません。</p>
+<p>覚えているのは、スタックに置かれた戻り先の番地だけです。</p>
+<p>retは、スタックの先端にある値が本当に戻り先かどうかを確かめません。</p>
+<p>そのため、関数の中でpushした回数とpopした回数が合っていないと、retは別の値を番地だと思って飛んでしまいます。</p>
+</div>
+</section>
+
+<!-- ======================= 3.5 ======================= -->
+<section class="tabp" data-slug="3-5" data-tab="3.5" data-name="Stack Frame">
+<h2><span class="n">3.5</span>Stack Frame</h2>
+
+<div class="para">
+<p>関数が1回呼ばれるたびに、その呼び出しのためのスタック上の領域ができます。</p>
+<p>これをStack Frameと呼びます。</p>
+<p>中身は、戻り先、退避したレジスタの値、ローカル変数です。</p>
+</div>
+
+<pre><code>int foo(int x) {
+    int a = x + 1;
+    return bar(a);
+}
+
+int main() {
+    return foo(10);
+}</code></pre>
+
+<div class="para">
+<p>mainがfooを呼び、fooがbarを呼びます。</p>
+<p>barを実行している最中のスタックは、単純化すると次のようになっています。</p>
+<p>ほかの図と合わせて、低位アドレスを上に書いています。</p>
+</div>
+
+<table>
+<caption>bar実行中のスタック（上が低位アドレス）</caption>
+<thead><tr><th>フレーム</th><th>内容</th><th>指しているレジスタ</th></tr></thead>
+<tbody>
+<tr class="hit"><td>bar</td><td>barのローカル領域</td><td>rsp（先端）</td></tr>
+<tr class="hit"><td>bar</td><td>barが保存したFrame Pointer</td><td>rbp（barの基準）</td></tr>
+<tr class="hit"><td>bar</td><td>fooへの戻り先</td><td></td></tr>
+<tr><td>foo</td><td>fooのローカル領域</td><td></td></tr>
+<tr><td>foo</td><td>fooが保存したFrame Pointer</td><td></td></tr>
+<tr><td>foo</td><td>mainへの戻り先</td><td></td></tr>
+<tr><td>main</td><td>mainのローカル領域</td><td></td></tr>
+</tbody>
+</table>
+
+<div class="para">
+<p>呼び出しが深くなるほどフレームが上に積まれ、関数から戻るとそのフレームが消えます。</p>
+</div>
+
+<h3>Frame Pointerは動かない基準</h3>
+
+<div class="para">
+<p>rspは、関数の途中でもpushやpopのたびに動きます。</p>
+<p>ローカル変数の場所を「rspからいくつ離れたところ」と決めると、rspが動くたびに距離が変わってしまいます。</p>
+<p>そこで、関数の実行中は動かさない基準の番地を、別のレジスタ<code>rbp</code>に入れておきます。</p>
+<p>これがFrame Pointerです。</p>
+</div>
+
+<h3>関数の開始処理と終了処理</h3>
+
+<div class="para">
+<p>典型的な関数は、次の3命令で始まります。</p>
+<p>これをFunction Prologueと呼びます。</p>
+</div>
+
+<pre><code>push rbp        ; 呼び出し元のFrame Pointerを退避する
+mov rbp, rsp    ; 現在のスタック位置を、自分のフレームの基準にする
+sub rsp, 32     ; ローカル変数などに使う32バイトを確保する</code></pre>
+
+<div class="para">
+<p>これで、ローカル変数にはrbpからの固定の距離でアクセスできます。</p>
+</div>
+
+<pre><code>mov DWORD PTR [rbp-4], 42</code></pre>
+
+<div class="para">
+<p>これは「rbpから4引いた番地に、4バイトの値として42を書く」という意味です。</p>
+<p><code>DWORD</code>は4バイトを表し、Cの<code>int</code>の大きさに当たります。</p>
+<p>関数の終わりには、開始処理を逆順に打ち消します。</p>
+<p>これをFunction Epilogueと呼びます。</p>
+</div>
+
+<pre><code>mov rsp, rbp    ; rspを基準の位置に戻す。ローカル変数がまとめて解放される
+pop rbp         ; 呼び出し元のFrame Pointerを元に戻す
+ret             ; 戻り先へ戻る</code></pre>
+
+<div class="para">
+<p>次の図は、mainがfooを<code>call</code>した直後から始まります。</p>
+<p>スタックの先端にはmainへの戻り先があり、rbpはまだmainのフレームの基準を指しています。</p>
+</div>
+
+<div class="figure bp-ui anno-ui mc" id="mc-frame"></div>
+<p class="fig-cap">fooの開始処理から終了処理まで。rspとrbpがどのマスを指すかを追います。</p>
+
+<div class="para">
+<p>終了処理が済むと、rspもrbpも、fooを呼ぶ前と同じ値に戻っています。</p>
+<p>呼び出し元のmainから見ると、fooを呼ぶ前後でスタックの状態が変わっていません。</p>
+</div>
+
+<h3>保存されたFrame Pointerをたどる</h3>
+
+<div class="para">
+<p>各フレームに保存されたrbpの値は、1つ前のフレームの基準の番地です。</p>
+<p>rbpから順にこの値をたどると、bar、foo、mainとフレームをさかのぼれます。</p>
+<p>各フレームの隣には戻り先の番地があるので、どの関数からどの順に呼ばれたかが分かります。</p>
+<p>デバッガのバックトレースや、例外のスタックトレースは、この仕組みで作られています。</p>
+</div>
+
+<details>
+<summary>Frame Pointerが省略される場合</summary>
+<div class="para">
+<p>コンパイラは、どの時点でrspがどこにあるかをすべて把握しています。</p>
+<p>そのため最適化を有効にすると、rbpを基準に使わず、rspからの距離でローカル変数を参照することがあります。</p>
+<p>この場合、開始処理の<code>push rbp</code>と<code>mov rbp, rsp</code>は出力されません。</p>
+<p>ローカル変数がすべてレジスタに収まる関数では、スタック領域の確保も省略されます。</p>
+</div>
+</details>
+</section>
+
+<!-- ======================= 3.6 ======================= -->
+<section class="tabp" data-slug="3-6" data-tab="3.6" data-name="レジスタの保存">
+<h2><span class="n">3.6</span>Caller-savedとCallee-saved</h2>
+
+<pre><code>int main() {
+    int x = 100;
+
+    int y = add(1, 2);
+
+    return x + y;
+}</code></pre>
+
+<div class="para">
+<p>mainが<code>x</code>の値100を、あるレジスタに置いていたとします。</p>
+<p>レジスタはCPUに1組しかなく、mainとaddが同じものを共有します。</p>
+<p>addが計算のために同じレジスタを使うと、100は上書きされて消えてしまいます。</p>
+<p>これを防ぐには、どちらかがレジスタの値をスタックに退避し、あとで戻す必要があります。</p>
+<p>Calling Conventionは、レジスタごとに、退避の責任がどちらにあるかを決めています。</p>
+</div>
+
+<table>
+<caption>レジスタの保存責任</caption>
+<thead><tr><th>種類</th><th>保存責任</th><th>呼び出し元から見た意味</th></tr></thead>
+<tbody>
+<tr><td>Caller-saved</td><td>呼び出し元が、必要なら自分で退避する</td><td>関数を呼ぶと、中身が変わっているかもしれない</td></tr>
+<tr><td>Callee-saved</td><td>呼び出された側が、変更するなら元に戻す</td><td>関数を呼んでも、中身は変わらない</td></tr>
+</tbody>
+</table>
+
+<table>
+<caption>x86-64 System Vでの分類</caption>
+<thead><tr><th>Caller-saved</th><th>Callee-saved</th></tr></thead>
+<tbody>
+<tr><td>RAX、RCX、RDX、RSI、RDI、R8〜R11</td><td>RBX、RBP、R12〜R15</td></tr>
+</tbody>
+</table>
+
+<div class="para">
+<p>引数と戻り値に使うレジスタは、すべてCaller-savedの側にあります。</p>
+</div>
+
+<h3>Callee-savedのレジスタを使う例</h3>
+
+<div class="para">
+<p>mainが<code>x</code>をCallee-savedのrbxに置けば、addを呼んでも値は残ります。</p>
+<p>ただしmain自身も、誰かから呼ばれた関数です。</p>
+<p>rbxを使うなら、最初に元の値を退避し、戻る前に元に戻す責任があります。</p>
+</div>
+
+<pre><code>main:
+    push rbx        ; rbxを使うので、元の値を退避する
+    mov  ebx, 100   ; x = 100
+    mov  edi, 1
+    mov  esi, 2
+    call add        ; addはrbxを変えない約束
+    add  eax, ebx   ; y + x
+    pop  rbx        ; rbxを元に戻す
+    ret</code></pre>
+
+<div class="para">
+<p>3.5の開始処理にあった<code>push rbp</code>も、Callee-savedであるrbpに対する同じ処理です。</p>
+</div>
+
+<h3>Caller-savedのレジスタを使う例</h3>
+
+<div class="para">
+<p>mainが<code>x</code>をCaller-savedのrcxに置いていた場合、addがrcxを変えない保証はありません。</p>
+<p>呼び出しのあとでも<code>x</code>が必要なら、main自身が<code>call</code>の前後で退避と復元をします。</p>
+</div>
+
+<pre><code>    push rcx        ; 呼び出しの前に、自分で退避する
+    call add
+    pop  rcx        ; 呼び出しのあとで戻す</code></pre>
+
+<h3>なぜ2種類に分けるのか</h3>
+
+<div class="para">
+<p>全部を呼び出し元の責任にすると、呼ばれた側が触らないレジスタまで毎回退避することになります。</p>
+<p>全部を呼ばれた側の責任にすると、短い関数でも使うレジスタをすべて退避することになります。</p>
+<p>2種類に分けておけば、短い関数はCaller-savedのレジスタだけで計算し、退避を1つもせずに済みます。</p>
+<p>3.2のaddがスタックに触っていないのは、このためです。</p>
+<p>この分担が規約として決まっているので、別々にコンパイルされた関数同士でも、互いの値を壊さずに呼び合えます。</p>
+</div>
+</section>
+
+<!-- ======================= 3.7 ======================= -->
+<section class="tabp" data-slug="3-7" data-tab="3.7" data-name="Stack Overflow">
+<h2><span class="n">3.7</span>なぜStack Overflowするのか</h2>
+
+<pre><code>int recurse(int n) {
+    return n + recurse(n + 1);
+}</code></pre>
+
+<div class="para">
+<p>この関数は、自分自身を呼び続けて終わりません。</p>
+<p>呼び出しのたびに、戻り先とフレームがスタックに積まれます。</p>
+<p>どの呼び出しも戻らないので、積まれたフレームは1つも消えません。</p>
+</div>
+
+<h3>何回で限界に達するか</h3>
+
+<div class="para">
+<p>スタックに使える領域の大きさは、あらかじめ決まっています。</p>
+<p>使える容量が8MiBで、1回の呼び出しが64バイトを使うとします。</p>
+</div>
+
+<pre><code>8 × 1024 × 1024 ÷ 64 = 131072</code></pre>
+
+<div class="para">
+<p>理論上は、約13万回の呼び出しで容量を使い切ります。</p>
+<p>実際の回数は、すでに使っている量や、コンパイラの最適化によって変わります。</p>
+</div>
+
+<h3>限界を超えると何が起きるか</h3>
+
+<div class="para">
+<p>スタック領域の端の先には、ガードページと呼ばれる、読み書きが禁止された領域が置かれています。</p>
+<p>rspがそこまで進み、プログラムがその番地に書き込もうとすると、CPUが例外を起こします。</p>
+<p>OSはこれを受けて、プロセスを異常終了させます。</p>
+<p>3.3の図でいうと、スタックが上へ伸びすぎて、使ってよい範囲を出た状態です。</p>
+</div>
+
+<h3>JavaScriptの場合</h3>
+
+<pre><code>function recurse() {
+    recurse();
+}
+
+recurse();</code></pre>
+
+<pre><code>RangeError: Maximum call stack size exceeded</code></pre>
+
+<div class="para">
+<p>JavaScriptでは、プロセスが落ちる代わりに例外が投げられます。</p>
+<p>この例外は<code>try</code>と<code>catch</code>で捕まえられます。</p>
+<p>V8はガードページに触れるのを待たず、スタックが限界に近づいたことを自分で検査しているためです。</p>
+<p>V8は「ここまで使ってよい」という限界の番地を持ち、関数に入るときなどに現在のスタックの位置と比べます。</p>
+<p>限界を越えていれば、その場でRangeErrorを投げます。</p>
+<p>この限界の値を管理しているのがStackGuardです。</p>
+</div>
+
+<ul>
+<li><a href="https://chromium.googlesource.com/v8/v8/+/refs/heads/main/src/execution/stack-guard.h">src/execution/stack-guard.h</a></li>
+<li><a href="https://chromium.googlesource.com/v8/v8/+/refs/heads/main/src/execution/stack-guard.cc">src/execution/stack-guard.cc</a></li>
+</ul>
+
+<div class="para">
+<p>今日の時点では、このファイルがあることと、スタックの限界を管理する役目を持つことを把握できれば十分です。</p>
+</div>
+</section>
+
+<!-- ======================= 3.8 ======================= -->
+<section class="tabp" data-slug="3-8" data-tab="3.8" data-name="Goのスタック移動">
+<h2><span class="n">3.8</span>Goのgoroutineはなぜスタックを移動できるのか</h2>
+
+<div class="para">
+<p>goroutineのスタックは、数KBの小さな領域から始まります。</p>
+<p>足りなくなると、Goのランタイムはより大きな領域を確保し、スタックの中身をそこへ引っ越します。</p>
+<p>3.7のように固定の大きさを先に確保しないので、goroutineを大量に作れます。</p>
+<p>ただし、スタックを別の番地へ移すのは簡単ではありません。</p>
+</div>
+
+<h3>単純にコピーすると壊れる</h3>
+
+<pre><code>func foo() {
+    x := 42
+
+    p := &amp;x
+
+    bar(p)
+}</code></pre>
+
+<div class="para">
+<p><code>x</code>はfooのフレームにあるローカル変数で、<code>p</code>はその<code>x</code>の番地を持つポインタです。</p>
+<p><code>x</code>が0x1000番地にあるとすると、<code>p</code>の中身は0x1000です。</p>
+<p>このスタックを、0x5000から始まる新しい領域へそのままコピーします。</p>
+</div>
+
+<table>
+<caption>スタックを単純にコピーした結果</caption>
+<thead><tr><th>データ</th><th class="num">移動前</th><th class="num">単純コピー後</th></tr></thead>
+<tbody>
+<tr><td>xのアドレス</td><td class="num">0x1000</td><td class="num">0x5000</td></tr>
+<tr><td>xの値</td><td class="num">42</td><td class="num">42</td></tr>
+<tr class="hit"><td>pの値</td><td class="num">0x1000</td><td class="num">0x1000 <span class="tag t-crit">古い番地のまま</span></td></tr>
+</tbody>
+</table>
+
+<!--FIG:gomove-->
+<p class="fig-cap">左は中身をコピーしただけの状態、右はポインタの値を書き直した状態です。</p>
+
+<div class="para">
+<p><code>x</code>は新しい場所に移りましたが、<code>p</code>の中身はコピーされただけなので、古いスタックを指したままです。</p>
+<p>古いスタックは解放されるので、<code>p</code>を使うと無関係なメモリを読み書きしてしまいます。</p>
+<p>正しく動かすには、<code>p</code>の値を0x5000に書き直す必要があります。</p>
+</div>
+
+<h3>ポインタと整数を見分けられない</h3>
+
+<div class="para">
+<p>書き直すには、スタックの中のどの値がポインタなのかを知らなければなりません。</p>
+<p>ところが、値そのものを見ても区別はできません。</p>
+</div>
+
+<pre><code>x := 4096</code></pre>
+
+<div class="para">
+<p>整数の4096は、16進数で書くと0x1000です。</p>
+<p>メモリ上に0x1000という値があっても、それが番地なのか、たまたま同じ数の整数なのかは、ビットの並びからは分かりません。</p>
+<p>整数を番地だと思って書き直せば、計算結果が壊れます。</p>
+</div>
+
+<h3>Goの解決方法</h3>
+
+<div class="para">
+<p>Goのコンパイラは、各関数のフレームのどの位置にポインタが入っているかを知っています。</p>
+<p>変数の型を見てコードを生成しているからです。</p>
+<p>コンパイラはこの情報を、ランタイムが読める形のメタデータとして実行ファイルに埋め込みます。</p>
+<p>ランタイムはそれを使い、次の手順でスタックを移動します。</p>
+</div>
+
+<ol class="phase">
+<li><b>実行状態を安全に止める</b><span>対象のgoroutineを、メタデータが正しい状態で止めます。</span></li>
+<li><b>新しいスタック領域を確保する</b><span>元より大きい領域を用意します。</span></li>
+<li><b>使用中の内容をコピーする</b><span>この時点では、ポインタは古い番地を指したままです。</span></li>
+<li><b>スタック内部を指すポインタを補正する</b><span>メタデータでポインタと分かった値のうち、古いスタックの範囲を指すものに、移動した距離を足します。</span></li>
+<li><b>ランタイムが持つ関連参照も補正する</b><span>チャネルで待機中の情報など、スタックの外からスタックを指しているものを直します。</span></li>
+<li><b>新しいスタックで実行を再開する</b><span>rspに当たる値も、新しい領域のものに切り替えます。</span></li>
+</ol>
+
+<table>
+<caption>Go Runtimeの関数（runtime/stack.go）</caption>
+<thead><tr><th>関数</th><th>役割</th></tr></thead>
+<tbody>
+<tr><td><code>newstack</code></td><td>スタックが足りないときに呼ばれ、拡張などを行う</td></tr>
+<tr><td><code>copystack</code></td><td>新しい領域へスタックをコピーする</td></tr>
+<tr><td><code>adjustframe</code></td><td>各フレームの中の参照を補正する</td></tr>
+<tr><td><code>adjustpointer</code></td><td>ポインタ1個を補正する</td></tr>
+<tr><td><code>adjustsudogs</code></td><td>チャネルの待機などに関係する参照を補正する</td></tr>
+</tbody>
+</table>
+
+<div class="para">
+<p>実物は<a href="https://go.dev/src/runtime/stack.go">Go Runtimeのstack.go</a>で読めます。</p>
+<p>最初は<code>copystack</code>と<code>adjustframe</code>を検索して読むのがよいでしょう。</p>
+</div>
+
+<details>
+<summary>Cで同じことができない理由</summary>
+<div class="para">
+<p>Cのコンパイラは、スタックのどこにポインタがあるかを示すメタデータを出力しません。</p>
+<p>さらにCでは、ローカル変数の番地をヒープ上の構造体やグローバル変数に保存できます。</p>
+<p>スタックを動かすには、そうした場所もすべて探して書き直す必要がありますが、その手段がありません。</p>
+<p>Goは、番地がスタックの外に保存される変数を、コンパイル時に見つけてヒープに置きます。</p>
+<p>このため、スタック上の変数を指すポインタは、ランタイムが把握している場所にしか存在しません。</p>
+</div>
+</details>
+
+<h3>V8につながること</h3>
+
+<div class="para">
+<p>GCがJavaScriptのオブジェクトをメモリ上で移動させるときにも、同じ種類の問題が起きます。</p>
+</div>
+
+<ul>
+<li>どれがポインタなのか</li>
+<li>誰がそのオブジェクトを参照しているのか</li>
+<li>参照先のアドレスをどう更新するのか</li>
+<li>実行中に移動しても安全なのか</li>
+</ul>
+
+<div class="para">
+<p>これが、Day 5で扱うGC、Handle、Safepointの話になります。</p>
+</div>
+</section>
+
+<!-- ======================= Checkpoint ======================= -->
+<section class="tabp" data-slug="check" data-tab="CP" data-name="Checkpoint 3">
+<h2><span class="n">CHECKPOINT 3</span>理解の確認</h2>
+
+<div class="para">
+<p>自分の言葉で答えてから、答えを開いて比べてください。</p>
+</div>
+
+<h3>1. callとjmpの違いは何か</h3>
+<details>
+<summary>答えを見る</summary>
+<div class="para">
+<p>どちらもripを書き換えて、別の番地へ実行を移します。</p>
+<p>callはその前に、次の命令の番地をスタックにpushします。</p>
+<p>jmpは何も残さないので、飛んだ先から元の場所へ戻る手がかりがありません。</p>
+<p>詳しくは3.4にあります。</p>
+</div>
+</details>
+
+<h3>2. retはどこに戻るかをどうやって知るのか</h3>
+<details>
+<summary>答えを見る</summary>
+<div class="para">
+<p>rspが指すスタックの先端から値を1個popし、それをripに入れます。</p>
+<p>そこにcallが置いた番地があれば、呼び出し元の続きに戻ります。</p>
+<p>関数名や呼び出し元を覚える仕組みは、CPUにはありません。</p>
+</div>
+</details>
+
+<h3>3. Stack PointerとFrame Pointerの違いは何か</h3>
+<details>
+<summary>答えを見る</summary>
+<div class="para">
+<p>Stack Pointer（rsp）はスタックの先端を指し、pushやpopのたびに動きます。</p>
+<p>Frame Pointer（rbp）は実行中の関数のフレームの基準を指し、その関数の実行中は動きません。</p>
+<p>ローカル変数は、動かないrbpからの距離で場所を決めます。</p>
+<p>詳しくは3.5にあります。</p>
+</div>
+</details>
+
+<h3>4. Caller-savedとCallee-savedはなぜ必要なのか</h3>
+<details>
+<summary>答えを見る</summary>
+<div class="para">
+<p>レジスタは1組しかなく、呼び出し元と呼ばれた側が共有するからです。</p>
+<p>どちらが値を退避するかを決めておかないと、値が壊れるか、両方が退避して無駄になります。</p>
+<p>レジスタごとに責任を分けて規約にしておくことで、別々にコンパイルされた関数同士でも正しく呼び合えます。</p>
+</div>
+</details>
+
+<h3>5. なぜスタックを単純にmemcpyするだけでは移動できないのか</h3>
+<details>
+<summary>答えを見る</summary>
+<div class="para">
+<p>スタックの中には、同じスタックの中の番地を指すポインタがあるからです。</p>
+<p>コピーしても値は変わらないので、ポインタは古いスタックを指し続けます。</p>
+<p>移動した距離のぶんだけ、ポインタの値を書き直す必要があります。</p>
+</div>
+</details>
+
+<h3>6. Go Runtimeはどうやって整数とポインタを区別するのか</h3>
+<details>
+<summary>答えを見る</summary>
+<div class="para">
+<p>値を見て判断しているのではありません。</p>
+<p>コンパイラが、各フレームのどの位置がポインタかを示すメタデータを生成しています。</p>
+<p>ランタイムはスタックを移動するときにそのメタデータを読み、ポインタと分かっている位置だけを補正します。</p>
+</div>
+</details>
+</section>

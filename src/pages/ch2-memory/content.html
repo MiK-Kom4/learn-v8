@@ -1,0 +1,436 @@
+
+<h1>メモリとアドレス空間</h1>
+<p class="sub">Chapter 2 ／ 目安40分 ／ 番地と値、仮想メモリ、StackとHeap、アライメント</p>
+
+<div class="lead">
+<p>メモリは、1バイトごとに番地が付いた巨大な配列として考えられます。</p>
+<p>この章では、番地と値の区別、プロセスが見ている番地の正体、データがメモリのどこに置かれるかを見ます。</p>
+<p>最後のアライメントの話は、V8のTagged Pointerの前提になります。</p>
+</div>
+
+<div id="tabs-top"></div>
+<div class="tabs doc-tabs bp-ui anno-ui" role="tablist"></div>
+
+<!-- ======================= 2.1 ======================= -->
+<section class="tabp is-active" data-slug="2-1" data-tab="2.1" data-name="メモリとは">
+<h2><span class="n">2.1</span>メモリとは何か</h2>
+
+<div class="para">
+<p>メモリは、概念的には巨大なバイトの配列です。</p>
+</div>
+
+<pre><code>uint8_t memory[...];</code></pre>
+
+<div class="para">
+<p>配列の添字に当たるものがアドレス（番地）で、1バイトごとに割り当てられています。</p>
+</div>
+
+<table>
+<caption>4バイトぶんのメモリ</caption>
+<thead><tr><th>アドレス</th><th>格納されている値</th></tr></thead>
+<tbody>
+<tr><td><code>0x1000</code></td><td><code>0x2A</code></td></tr>
+<tr><td><code>0x1001</code></td><td><code>0x00</code></td></tr>
+<tr><td><code>0x1002</code></td><td><code>0x00</code></td></tr>
+<tr><td><code>0x1003</code></td><td><code>0x00</code></td></tr>
+</tbody>
+</table>
+
+<div class="para">
+<p>この4バイトをまとめて32bitの整数として読むと、42になります。</p>
+<p>16進数の<code>0x2A</code>は10進数の42です。</p>
+<p>小さい桁のバイトを小さい番地に置くこの並べ方を、Little Endianと呼びます。</p>
+<p>x86-64もARM64も、通常はLittle Endianです。</p>
+</div>
+
+<h3>番地と値は別のもの</h3>
+
+<pre><code>int x = 42;
+int* p = &amp;x;</code></pre>
+
+<div class="para">
+<p><code>x</code>が0x1000番地に置かれているとします。</p>
+<p><code>&amp;x</code>は「xの番地」を表す式で、値は0x1000です。</p>
+<p>そのため<code>p</code>には、42ではなく0x1000が入ります。</p>
+<p>番地と、その番地に格納されている値は別のものです。</p>
+<p>これを取り違えないことが、この章でいちばん大事な点です。</p>
+</div>
+</section>
+
+<!-- ======================= 2.2 ======================= -->
+<section class="tabp" data-slug="2-2" data-tab="2.2" data-name="仮想メモリ">
+<h2><span class="n">2.2</span>仮想メモリ</h2>
+
+<pre><code>int x = 42;
+printf("%p\n", static_cast&lt;void*&gt;(&amp;x));</code></pre>
+
+<pre><code>0x7ffeeac12340</code></pre>
+
+<div class="para">
+<p>このように表示される番地は、通常、プロセスから見た仮想アドレスです。</p>
+<p>物理的なRAMの番地と一致しているとは限りません。</p>
+<p>プログラムが使う番地は、CPUとOSによって、実際の物理メモリの番地に変換されます。</p>
+</div>
+
+<!--FIG:vm-->
+<p class="fig-cap">プロセスごとに別のページテーブルがあり、同じ仮想アドレスが別の物理ページに対応します。</p>
+
+<div class="para">
+<p>異なるプロセスが同じ仮想アドレスを使っていても、互いのデータは見えません。</p>
+</div>
+
+<h3>なぜ仮想メモリが必要なのか</h3>
+
+<ul>
+<li>プロセスごとにメモリを分離する</li>
+<li>物理メモリのどこに置くかを、プログラムから隠す</li>
+<li>読み取り専用や実行不可といった保護をかける</li>
+<li>必要な部分だけを、複数のプロセスで共有する</li>
+<li>実際に使われた時点で、はじめて物理メモリを割り当てる</li>
+<li>ファイルの中身をメモリに対応づける</li>
+</ul>
+
+<h3>ページテーブル</h3>
+
+<div class="para">
+<p>仮想メモリは、ページという固定の大きさの単位で管理されます。</p>
+<p>ページの大きさを4KiBとすると、仮想アドレスは2つの部分に分けられます。</p>
+</div>
+
+<pre><code>仮想アドレス = 仮想ページ番号 + ページ内オフセット</code></pre>
+
+<div class="para">
+<p>4KiBは2の12乗バイトなので、下位12bitがページ内オフセットになります。</p>
+<p>16進数の1桁は4bitなので、下の3桁がオフセットです。</p>
+<p><code>0x12345678</code>を例にすると、次のように分かれます。</p>
+</div>
+
+<table>
+<caption>0x12345678の分解</caption>
+<thead><tr><th>部分</th><th>値</th></tr></thead>
+<tbody>
+<tr><td>仮想ページ番号</td><td><code>0x12345</code></td></tr>
+<tr><td>ページ内オフセット</td><td><code>0x678</code></td></tr>
+</tbody>
+</table>
+
+<div class="para">
+<p>仮想ページ<code>0x12345</code>が物理ページ<code>0xABCDE</code>に対応しているとします。</p>
+<p>変換ではページ番号だけを置き換え、オフセットはそのまま使います。</p>
+</div>
+
+<pre><code>物理アドレス = 0xABCDE678</code></pre>
+
+<div class="para">
+<p>この変換は、CPUの中のMMUがページテーブルを引いて行います。</p>
+<p>毎回引くと遅いので、変換結果はTLBというキャッシュに覚えておきます。</p>
+</div>
+
+<h3>Page Fault</h3>
+
+<div class="para">
+<p>アクセスした仮想アドレスに、物理ページがまだ対応づけられていないことがあります。</p>
+<p>このときCPUはPage Faultという例外を起こし、OSに処理を任せます。</p>
+<p>OSは原因に応じて、次のいずれかを行います。</p>
+</div>
+
+<ul>
+<li>物理ページを割り当てる</li>
+<li>ファイルからデータを読み込む</li>
+<li>Copy-on-Writeを処理する</li>
+<li>不正なアクセスとして、プロセスに通知する</li>
+</ul>
+
+<div class="para">
+<p>最後のもの以外は正常な動作で、プログラムは何も気づかずに実行を続けます。</p>
+<p>Page Faultのすべてがバグを意味するわけではありません。</p>
+</div>
+
+<div class="note">
+<b>V8とのつながり</b>
+<p>同じプロセスの中で複数のIsolateを動かすと、それらは通常、1つの仮想アドレス空間を共有します。</p>
+<p>OSのプロセスのように、ページテーブルで分離されているわけではありません。</p>
+<p>では、それぞれのJavaScriptのオブジェクトはどうやって分離されているのか。</p>
+<p>これはDay 5で扱う問いです。</p>
+</div>
+</section>
+
+<!-- ======================= 2.3 ======================= -->
+<section class="tabp" data-slug="2-3" data-tab="2.3" data-name="メモリレイアウト">
+<h2><span class="n">2.3</span>プロセスのメモリレイアウト</h2>
+
+<div class="para">
+<p>プロセスの仮想アドレス空間は、用途の違う領域に分かれています。</p>
+</div>
+
+<!--FIG:memmap-->
+<p class="fig-cap">典型的なプロセスのメモリ配置。上が低位アドレス、下が高位アドレスです。</p>
+
+<table>
+<caption>各領域に置かれるもの</caption>
+<thead><tr><th>領域</th><th>格納するもの</th></tr></thead>
+<tbody>
+<tr><td>Text（.text）</td><td>実行する機械語</td></tr>
+<tr><td>Read-only Data（.rodata）</td><td>文字列リテラルなどの読み取り専用データ</td></tr>
+<tr><td>Data（.data）</td><td>初期化済みのグローバル変数など</td></tr>
+<tr><td>BSS（.bss）</td><td>ゼロで初期化される静的な変数など</td></tr>
+<tr><td>Heap</td><td>動的に確保されたメモリ</td></tr>
+<tr><td>Memory Mappings</td><td>共有ライブラリなど</td></tr>
+<tr><td>Stack</td><td>関数の実行状態など</td></tr>
+</tbody>
+</table>
+
+<div class="para">
+<p>実際の配置は、OS、ABI、ASLR、アロケータによって変わります。</p>
+<p>次のコードに出てくるものが、それぞれどこに置かれるかを考えます。</p>
+</div>
+
+<pre><code>int global = 10;
+int zero;
+
+int main() {
+    int local = 20;
+
+    int* ptr = new int(30);
+
+    const char* str = "hello";
+
+    delete ptr;
+}</code></pre>
+
+<table>
+<caption>各データの典型的な置き場所</caption>
+<thead><tr><th>対象</th><th>置かれる場所の例</th></tr></thead>
+<tbody>
+<tr><td><code>global</code></td><td>Data</td></tr>
+<tr><td><code>zero</code></td><td>BSS</td></tr>
+<tr><td><code>main</code>の機械語</td><td>Text</td></tr>
+<tr><td><code>local</code></td><td>Stackまたはレジスタ</td></tr>
+<tr class="hit"><td><code>ptr</code>自体</td><td>Stackまたはレジスタ</td></tr>
+<tr class="hit"><td><code>new int(30)</code>で作ったオブジェクト</td><td>Heap</td></tr>
+<tr><td><code>"hello"</code></td><td>Read-only Data</td></tr>
+<tr><td><code>str</code>自体</td><td>Stackまたはレジスタ</td></tr>
+</tbody>
+</table>
+
+<div class="para">
+<p>色の付いた2行の違いが重要です。</p>
+<p><code>ptr</code>は番地を入れておく変数で、mainのローカル変数です。</p>
+<p><code>*ptr</code>はその番地にある整数30で、Heapにあります。</p>
+<p>2.1で見た「番地と値は別のもの」が、置き場所の違いとして現れています。</p>
+</div>
+</section>
+
+<!-- ======================= 2.4 ======================= -->
+<section class="tabp" data-slug="2-4" data-tab="2.4" data-name="StackとHeap">
+<h2><span class="n">2.4</span>StackとHeap</h2>
+
+<h3>Stack</h3>
+
+<div class="para">
+<p>関数の呼び出しに応じて使われる領域です。</p>
+</div>
+
+<pre><code>void foo() {
+    int x = 10;
+    int y = 20;
+}</code></pre>
+
+<div class="para">
+<p>ローカル変数がスタックに置かれた場合、その領域は関数が終わると再利用できます。</p>
+<p>確保と解放のしくみは<a href="../../function-call/#3-3">Chapter 3の3.3</a>で扱います。</p>
+</div>
+
+<h3>Heap</h3>
+
+<div class="para">
+<p>プログラムが動的に確保するメモリです。</p>
+</div>
+
+<pre><code>int* create() {
+    int* p = new int(42);
+    return p;
+}
+
+int main() {
+    int* value = create();
+
+    printf("%d\n", *value);
+
+    delete value;
+}</code></pre>
+
+<div class="para">
+<p><code>create()</code>の実行が終わったあとも、<code>new</code>で確保した整数は残っています。</p>
+<p>消えたのは、番地を入れていたローカル変数<code>p</code>だけです。</p>
+<p>番地そのものは戻り値として<code>main</code>に渡っているので、<code>main</code>から読めます。</p>
+</div>
+
+<table>
+<caption>StackとHeapの比較</caption>
+<thead><tr><th></th><th>Stack</th><th>Heap</th></tr></thead>
+<tbody>
+<tr><td>主な管理方法</td><td>関数の実行状態に連動する</td><td>アロケータ、所有者、GCなど</td></tr>
+<tr><td>確保</td><td>Stack Pointerの調整など</td><td>アロケータによる処理など</td></tr>
+<tr><td>解放</td><td>フレームを抜けるなど</td><td><code>delete</code>、所有権の管理、GCなど</td></tr>
+<tr><td>寿命</td><td>呼び出しに対応することが多い</td><td>呼び出しをまたげる</td></tr>
+<tr><td>アクセス速度</td><td>配置とキャッシュに依存する</td><td>配置とキャッシュに依存する</td></tr>
+</tbody>
+</table>
+
+<div class="note">
+<b>「Stackは速い」の中身</b>
+<p>「Stackへのアクセスは常にHeapより速い」という理解は正確ではありません。</p>
+<p>どちらも同じメインメモリの上にあり、読み書きの速さはキャッシュに載っているかどうかで決まります。</p>
+<p>違うのは、確保と解放にかかる手間、アクセスの局所性、寿命の管理方法です。</p>
+</div>
+
+<div class="para">
+<p>C++の「自動変数」と、実際にスタックに置かれることは、厳密には別の話です。</p>
+<p>自動変数がレジスタだけに置かれることも、最適化で消えることもあります。</p>
+</div>
+</section>
+
+<!-- ======================= 2.5 ======================= -->
+<section class="tabp" data-slug="2-5" data-tab="2.5" data-name="Alignment">
+<h2><span class="n">2.5</span>Memory Alignment</h2>
+
+<pre><code>struct Example {
+    char a;
+    int b;
+    char c;
+};</code></pre>
+
+<div class="para">
+<p>この構造体の大きさは、1 + 4 + 1で6バイトと考えたくなります。</p>
+<p>しかし、<code>int</code>の大きさとアライメントが4バイトの一般的な環境では、12バイトになります。</p>
+</div>
+
+<h3>アライメントとは</h3>
+
+<div class="para">
+<p>アライメントは、「このデータは、何の倍数の番地に置かなければならないか」という決まりです。</p>
+<p>4バイトの<code>int</code>は、4の倍数の番地に置きます。</p>
+<p>CPUは、境界に揃ったデータを効率よく読み書きできるためです。</p>
+<p>揃えるために空けられた隙間を、パディングと呼びます。</p>
+</div>
+
+<!--FIG:align-->
+<p class="fig-cap">フィールドの順番を変えると、パディングが減って8バイトに収まります。</p>
+
+<div class="para">
+<p>上の<code>Example</code>では、<code>a</code>のあとに3バイト空けないと、<code>b</code>を4の倍数の位置に置けません。</p>
+<p>末尾の3バイトは、この構造体を配列に並べたときに、次の要素の<code>b</code>も4の倍数に来るようにするためのものです。</p>
+<p>大きいフィールドを先に置いた<code>Optimized</code>は、8バイトで済みます。</p>
+<p>このオブジェクトが1000万個あれば、差は4バイト × 1000万で約40MBになります。</p>
+</div>
+
+<h3>実験</h3>
+
+<pre><code>#include &lt;cstddef&gt;
+#include &lt;iostream&gt;
+
+struct Example {
+    char a;
+    int b;
+    char c;
+};
+
+int main() {
+    std::cout &lt;&lt; sizeof(Example) &lt;&lt; '\n';
+    std::cout &lt;&lt; alignof(Example) &lt;&lt; '\n';
+
+    std::cout &lt;&lt; offsetof(Example, a) &lt;&lt; '\n';
+    std::cout &lt;&lt; offsetof(Example, b) &lt;&lt; '\n';
+    std::cout &lt;&lt; offsetof(Example, c) &lt;&lt; '\n';
+}</code></pre>
+
+<div class="para">
+<p>一般的な環境では、上から順に12、4、0、4、8と出力されます。</p>
+<p>図のオフセットと一致することを確かめてください。</p>
+</div>
+
+<h3>V8とのつながり</h3>
+
+<div class="para">
+<p>オブジェクトを必ず8の倍数の番地に置くと決めたとします。</p>
+<p>すると、その番地を2進数で書いたとき、下位3bitは必ず0になります。</p>
+</div>
+
+<table>
+<caption>8の倍数の番地と、その下位4bit</caption>
+<thead><tr><th>番地</th><th>下位4bit（2進数）</th></tr></thead>
+<tbody>
+<tr><td><code>0x1000</code></td><td><code>0000</code></td></tr>
+<tr><td><code>0x1008</code></td><td><code>1000</code></td></tr>
+<tr><td><code>0x1010</code></td><td><code>0000</code></td></tr>
+<tr><td><code>0x1018</code></td><td><code>1000</code></td></tr>
+</tbody>
+</table>
+
+<div class="para">
+<p>8は2進数で<code>1000</code>なので、8の倍数は下3桁が必ず<code>000</code>になります。</p>
+<p>必ず0と分かっているbitは、情報を運んでいません。</p>
+<p>そこに「これはポインタか整数か」といった別の情報を入れておく設計ができます。</p>
+<p>これが、Day 4で学ぶTagged Pointerの背景です。</p>
+</div>
+</section>
+
+<!-- ======================= Checkpoint ======================= -->
+<section class="tabp" data-slug="check" data-tab="CP" data-name="Checkpoint 2">
+<h2><span class="n">CHECKPOINT 2</span>理解の確認</h2>
+
+<div class="para">
+<p>自分の言葉で答えてから、答えを開いて比べてください。</p>
+</div>
+
+<h3>1. 仮想アドレスと物理アドレスの違いは何か</h3>
+<details>
+<summary>答えを見る</summary>
+<div class="para">
+<p>仮想アドレスは、プロセスから見える番地です。</p>
+<p>物理アドレスは、実際のRAM上の番地です。</p>
+<p>プログラムが使うのは仮想アドレスで、CPUのMMUがページテーブルを使って物理アドレスに変換します。</p>
+</div>
+</details>
+
+<h3>2. 異なるプロセスで同じアドレスを使える理由は何か</h3>
+<details>
+<summary>答えを見る</summary>
+<div class="para">
+<p>プロセスごとに別のページテーブルを持っているからです。</p>
+<p>同じ仮想アドレスでも、変換の表が違うので、別の物理ページに対応します。</p>
+</div>
+</details>
+
+<h3>3. <code>int* p = new int(42);</code> に登場するデータを分けて説明せよ</h3>
+<details>
+<summary>答えを見る</summary>
+<div class="para">
+<p>データは2つあります。</p>
+<p>1つは整数42そのもので、<code>new</code>によってHeapに確保されます。</p>
+<p>もう1つはポインタ<code>p</code>で、中身は42が置かれた番地です。</p>
+<p><code>p</code>自体はローカル変数なので、Stackかレジスタに置かれます。</p>
+</div>
+</details>
+
+<h3>4. 構造体のフィールド順序でサイズが変わる理由は何か</h3>
+<details>
+<summary>答えを見る</summary>
+<div class="para">
+<p>各フィールドを、その型のアライメントの倍数の位置に置く必要があるからです。</p>
+<p>小さいフィールドのあとに大きいフィールドが来ると、位置を揃えるためのパディングが入ります。</p>
+<p>大きいフィールドから順に並べると、パディングが少なくなります。</p>
+</div>
+</details>
+
+<h3>5. 8バイトアライメントされたアドレスの下位3bitはなぜゼロなのか</h3>
+<details>
+<summary>答えを見る</summary>
+<div class="para">
+<p>8は2の3乗で、2進数では<code>1000</code>です。</p>
+<p>8の倍数は、2進数で書くと下3桁が必ず<code>000</code>になります。</p>
+<p>10進数で、1000の倍数の下3桁が必ず000になるのと同じ理屈です。</p>
+</div>
+</details>
+</section>

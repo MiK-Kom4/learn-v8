@@ -1,0 +1,164 @@
+
+<h1>V8の開発環境構築</h1>
+<p class="sub">Chapter 0 ／ 目安20分 ／ ビルドを先に始めて、待ち時間に次の章を進める</p>
+
+<div class="lead">
+<p>V8のソースコードを取得し、開発用のJavaScriptシェルであるd8をビルドして動かします。</p>
+<p>初回の取得とビルドには時間がかかるので、最初に仕掛けておきます。</p>
+<p>途中で止まった場合は、Chapter 1以降とローカルのC++の実験を先に進めて構いません。</p>
+</div>
+
+<div id="tabs-top"></div>
+<div class="tabs doc-tabs bp-ui anno-ui" role="tablist"></div>
+
+<section class="tabp is-active" data-slug="0-1" data-tab="0.1" data-name="開発ツール">
+<h2><span class="n">0.1</span>V8の開発ツール</h2>
+
+<div class="para">
+<p>V8の開発では、普段の開発でいうパッケージマネージャやビルドツールの役割が、複数のツールに分かれています。</p>
+</div>
+
+<table>
+<caption>V8の開発に登場するツール</caption>
+<thead><tr><th>ツール</th><th>役割</th></tr></thead>
+<tbody>
+<tr><td>Git</td><td>ソースコード管理</td></tr>
+<tr><td>depot_tools</td><td>Chromium系の開発ツール群。以下のfetch、gclient、git clなどが入っている</td></tr>
+<tr><td>fetch</td><td>リポジトリの取得と初期設定</td></tr>
+<tr><td>gclient</td><td>依存関係の管理</td></tr>
+<tr><td>GN</td><td>ビルド設定の生成</td></tr>
+<tr><td>Ninja / Siso</td><td>ビルド処理の実行</td></tr>
+<tr><td>gm.py</td><td>V8のビルドとテストをまとめて扱うラッパー</td></tr>
+<tr><td>d8</td><td>V8の開発用JavaScriptシェル</td></tr>
+<tr><td>Gerrit</td><td>コードレビュー</td></tr>
+<tr><td>git cl</td><td>レビューへの提出と管理</td></tr>
+</tbody>
+</table>
+
+<div class="para">
+<p>ソースの取得からd8ができるまでは、次の順に進みます。</p>
+</div>
+
+<ol class="phase">
+<li><b>fetch v8</b><span>V8のソースコードを取得します。</span></li>
+<li><b>gclient sync</b><span>依存ライブラリとツールチェーンを取得します。</span></li>
+<li><b>gm.py</b><span>ビルドを指示します。中でGNとビルドツールを呼びます。</span></li>
+<li><b>GN</b><span>ビルド設定を生成します。</span></li>
+<li><b>Ninja / Siso</b><span>実際にコンパイルとリンクを行います。</span></li>
+<li><b>d8</b><span>できあがった実行ファイルです。</span></li>
+</ol>
+</section>
+
+<section class="tabp" data-slug="0-2" data-tab="0.2" data-name="セットアップ">
+<h2><span class="n">0.2</span>セットアップ</h2>
+
+<div class="para">
+<p>macOSとLinux向けの手順です。</p>
+<p>すでに取得済みのものがあれば、その手順は飛ばします。</p>
+<p>最初に環境を確認します。</p>
+</div>
+
+<pre><code>uname -m
+uname -s
+git --version</code></pre>
+
+<div class="para">
+<p><code>uname -m</code>が<code>arm64</code>ならApple SiliconなどのARM64、<code>x86_64</code>ならIntel Macやx86-64のLinuxです。</p>
+<p>この結果で、あとのビルドのコマンドが変わります。</p>
+</div>
+
+<h3>Step 1. depot_tools</h3>
+
+<pre><code>mkdir -p ~/development
+cd ~/development
+
+git clone https://chromium.googlesource.com/chromium/tools/depot_tools.git
+
+export PATH="$HOME/development/depot_tools:$PATH"</code></pre>
+
+<div class="para">
+<p>シェルを開き直しても使えるように、PATHの設定を<code>.zshrc</code>か<code>.bashrc</code>にも書いておきます。</p>
+<p>次のコマンドが動けば、depot_toolsは使える状態です。</p>
+</div>
+
+<pre><code>gclient --version</code></pre>
+
+<h3>Step 2. V8の取得</h3>
+
+<pre><code>cd ~/development
+
+mkdir v8-workspace
+cd v8-workspace
+
+fetch v8
+cd v8
+
+gclient sync</code></pre>
+
+<div class="para">
+<p>Linuxでは、追加の依存パッケージをインストールします。</p>
+</div>
+
+<pre><code>./build/install-build-deps.sh</code></pre>
+
+<div class="para">
+<p>macOSでは、Xcodeのインストールとライセンスへの同意が必要です。</p>
+</div>
+
+<h3>Step 3. ビルド</h3>
+
+<div class="para">
+<p>Intel Macやx86-64のLinuxでは、次のコマンドです。</p>
+</div>
+
+<pre><code>tools/dev/gm.py x64.debug d8</code></pre>
+
+<div class="para">
+<p>Apple SiliconなどのARM64では、次のコマンドです。</p>
+</div>
+
+<pre><code>tools/dev/gm.py arm64.debug d8</code></pre>
+
+<div class="para">
+<p>内部の状態を観察したいので、Debugビルドを使います。</p>
+</div>
+
+<table>
+<caption>DebugビルドとReleaseビルドの違い</caption>
+<thead><tr><th></th><th>Debug</th><th>Release</th></tr></thead>
+<tbody>
+<tr><td>実行速度</td><td>遅い</td><td>速い</td></tr>
+<tr><td>内部の検証処理</td><td>多い</td><td>少ない</td></tr>
+<tr><td>デバッグ</td><td>容易</td><td>最適化の影響を受ける</td></tr>
+<tr><td>主な用途</td><td>開発、調査</td><td>性能計測、実運用</td></tr>
+</tbody>
+</table>
+
+<div class="para">
+<p>「内部の検証処理」は、Chapter 4で出てくる<code>DCHECK</code>などのことです。</p>
+<p>Debugビルドでは、前提が崩れたその場で止まってくれるので、原因を追いやすくなります。</p>
+</div>
+
+<h3>動作確認</h3>
+
+<div class="para">
+<p>ビルドが終わったら、次を実行します。</p>
+<p>ARM64の場合は<code>out/arm64.debug/d8</code>に読み替えます。</p>
+</div>
+
+<pre><code>out/x64.debug/d8 -e 'print("Hello V8")'</code></pre>
+
+<pre><code>Hello V8</code></pre>
+
+<div class="para">
+<p>この出力が出れば成功です。</p>
+</div>
+
+<h3>公式の資料</h3>
+
+<ul>
+<li><a href="https://v8.dev/docs/source-code">Checking out the V8 source code</a></li>
+<li><a href="https://v8.dev/docs/build">Building V8 from source</a></li>
+<li><a href="https://v8.dev/docs/build-gn">Building V8 with GN</a></li>
+</ul>
+</section>

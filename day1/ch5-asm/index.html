@@ -1,0 +1,1672 @@
+<!doctype html>
+<html lang="ja" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Hands-on：アセンブリを読む</title>
+<script>
+  // 描画前にテーマを決める: 前回選んだもの、なければ OS の設定
+  try {
+    const saved = localStorage.getItem('bp-theme')
+    document.documentElement.dataset.theme = saved || (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light')
+  } catch {}
+</script>
+<style>
+/* Blueprint UI: Protocol Explorer 風のデザイントークンと部品。
+   値は https://protocol-explorer-alpha.vercel.app/ を実測して起こしたもの（2026-11-17）。
+   テーマは <html data-theme="light|dark"> で切り替える。 */
+
+@font-face { font-family: Iosevka; font-weight: 400; font-display: swap; src: url(https://cdn.jsdelivr.net/npm/@fontsource/iosevka@5/files/iosevka-latin-400-normal.woff2) format("woff2"); }
+@font-face { font-family: Iosevka; font-weight: 500; font-display: swap; src: url(https://cdn.jsdelivr.net/npm/@fontsource/iosevka@5/files/iosevka-latin-500-normal.woff2) format("woff2"); }
+@font-face { font-family: Iosevka; font-weight: 600; font-display: swap; src: url(https://cdn.jsdelivr.net/npm/@fontsource/iosevka@5/files/iosevka-latin-600-normal.woff2) format("woff2"); }
+@font-face { font-family: Iosevka; font-weight: 700; font-display: swap; src: url(https://cdn.jsdelivr.net/npm/@fontsource/iosevka@5/files/iosevka-latin-700-normal.woff2) format("woff2"); }
+@font-face { font-family: Iosevka; font-weight: 800; font-display: swap; src: url(https://cdn.jsdelivr.net/npm/@fontsource/iosevka@5/files/iosevka-latin-800-normal.woff2) format("woff2"); }
+@font-face { font-family: Iosevka; font-weight: 800; font-style: italic; font-display: swap; src: url(https://cdn.jsdelivr.net/npm/@fontsource/iosevka@5/files/iosevka-latin-800-italic.woff2) format("woff2"); }
+
+/* ---------- tokens ---------- */
+:root {
+  /* 文字: 紺の4段階 */
+  --ink: #0032a0;          /* 見出し・本文の主色 */
+  --ink-strong: #00238a;   /* 名前・強調 */
+  --ink-body: #2f4d8e;     /* 表のセル・長文 */
+  --ink-soft: #5a73a8;
+  --ink-sub: #6982b8;      /* 副題・説明 */
+  --ink-muted: #7d96c6;    /* キャプション・タグライン */
+  --ink-label: #23458f;    /* 小見出しラベル・表ヘッダ */
+  --ink-button: #0b2b86;
+  --ink-on-solid: #ffffff;
+
+  /* 面 */
+  --bg: #fdfdfe;
+  --panel: #fefeff;
+  --hover: #f4f7fd;
+  --hover-2: #f3f6fd;
+  --selected: #eef3fe;
+  --chip-bg: #e9eef8;
+
+  /* 線: 濃い枠線と薄い区切り線 */
+  --line: #6f94c9;         /* パネル枠 */
+  --line-mid: #c8d6ec;     /* タブ・チップ枠 */
+  --line-ctl: #b5c8e7;     /* ボタン・入力枠 */
+  --line-head: #b4c8e4;    /* パネル見出しの下線 */
+  --line-soft: #e3e9f3;    /* 行区切り */
+  --line-row: #eef2f8;
+  --grid: #e4eaf5;         /* 等角グリッド */
+  --corner: #1747b5;       /* ロゴのコーナー枠 */
+  --sep: #6383b9;          /* トップバーの縦区切り */
+
+  /* 塗り（ソリッド） */
+  --solid: #003ca8;        /* primary ボタン・選択中チップ */
+  --solid-2: #0b3aa8;      /* タブの下線・カウント */
+
+  /* アクセント */
+  --green: #0aa86b;  --green-ink: #0f9a62;  --green-bg: #d8f5e8;
+  --amber: #f8b905;  --amber-ink: #0b2b86;
+  --blue: #0a78f5;
+  --active: #1f5fe0;
+  --red-line: #e04b55; --red-bg: #fdf0f0;
+  --teal: #0e95a3;
+  --grey: #8495b2;
+  --shadow: #8d9ab3;
+
+  /* 番号バッジ（球状グラデ） */
+  --b-blue-1: #3a8bf5;   --b-blue-2: #1166e3;
+  --b-green-1: #2bbb78;  --b-green-2: #0d9b59;
+  --b-amber-1: #ffcc3d;  --b-amber-2: #f4b305;
+  --b-violet-1: #9a80f0; --b-violet-2: #6d4bdc;
+  --b-teal-1: #3cc3cf;   --b-teal-2: #0b8b98;
+  --b-slate-1: #8797b8;  --b-slate-2: #546588;
+
+  /* 等角図の面 */
+  --face-top-1: #f8fbff; --face-top-2: #e6eefc;
+  --face-left: #eff5ff;  --face-right: #e8effd;
+  --face-detail: #c4d5f6; --face-stroke: #1b3fae;
+
+  --radius: 2px;
+  --ease-out: cubic-bezier(.16, 1, .3, 1);
+  --ease-in: cubic-bezier(.5, 0, .75, 0);
+
+  font-family: Iosevka, ui-monospace, "SF Mono", Menlo, "Hiragino Sans", monospace;
+  color: var(--ink);
+  background: var(--bg);
+  -webkit-font-smoothing: antialiased;
+  font-synthesis: none;
+  color-scheme: light;
+}
+
+:root[data-theme="dark"] {
+  --ink: #afc4f2; --ink-strong: #b7c6f3; --ink-body: #b0c1e5; --ink-soft: #acb8d3;
+  --ink-sub: #99aacf; --ink-muted: #859cc9; --ink-label: #aec2eb; --ink-button: #b5c5f3;
+  --bg: #0b1020; --panel: #0f1628; --hover: #0f1829; --hover-2: #0f172a;
+  --selected: #10192c; --chip-bg: #141e33;
+  --line: #3c649f; --line-mid: #1d304e; --line-ctl: #213657; --line-head: #223959;
+  --line-soft: #1a283e; --line-row: #172438; --grid: #18263f; --corner: #638be9; --sep: #576a8b;
+  --solid: #0041b7; --solid-2: #0c3fb6;
+  --green: #0bb674; --green-ink: #acf1d6; --green-bg: #18422f;
+  --amber: #fabe12; --red-line: #e2626b; --red-bg: #251620; --teal: #0fa2b1; --shadow: #000;
+  --b-blue-1: #4994f6; --b-blue-2: #166dee; --b-green-1: #2ec780; --b-green-2: #0ea961;
+  --b-amber-1: #ffd04c; --b-amber-2: #faba0e; --b-violet-1: #a58ef2; --b-violet-2: #7758de;
+  --b-teal-1: #48c7d2; --b-teal-2: #0c98a6; --b-slate-1: #515a6e; --b-slate-2: #818ca1;
+  --face-top-1: #0d1725; --face-top-2: #131f33; --face-left: #101a2b; --face-right: #121c31;
+  --face-detail: #1d2e4f; --face-stroke: #6585e7;
+  color-scheme: dark;
+}
+
+/* ---------- base ---------- */
+*, *::before, *::after { box-sizing: border-box; }
+html, body { margin: 0; }
+body { background: var(--bg); }
+h1, h2, h3, p, ul, ol, dl, dd { margin: 0; padding: 0; }
+button { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; }
+
+/* ---------- brand ---------- */
+.brand { display: flex; align-items: center; }
+.logo-frame { position: relative; width: 64px; height: 52px; display: grid; place-items: center; color: var(--solid-2); }
+.logo-frame .corner { position: absolute; width: 10px; height: 10px; border: 0 solid var(--corner); }
+.corner.tl { left: 0; top: 0; border-width: 2px 0 0 2px; }
+.corner.tr { right: 0; top: 0; border-width: 2px 2px 0 0; }
+.corner.bl { left: 0; bottom: 0; border-width: 0 0 2px 2px; }
+.corner.br { right: 0; bottom: 0; border-width: 0 2px 2px 0; }
+.logo-cube { width: 38px; height: 38px; }
+.brand-text { margin-inline-start: 16px; }
+.brand-text h1 { font-size: 27px; line-height: 30px; font-weight: 800; letter-spacing: .085em; color: var(--ink); white-space: nowrap; }
+.brand-text h1 em { font-style: italic; margin-inline-start: .05em; }
+.brand-text p { font-size: 14px; line-height: 18px; font-weight: 400; letter-spacing: .13em; color: var(--ink-muted); white-space: nowrap; }
+
+/* ---------- topbar ---------- */
+.topbar { display: flex; align-items: center; height: 76px; }
+.topbar-sep { width: 1px; height: 46px; margin: 0 22px; background: var(--sep); }
+.topbar-tools { display: flex; align-items: center; gap: 8px; margin-inline-start: auto; }
+.label { font-size: 13px; font-weight: 800; letter-spacing: .045em; color: var(--ink-label); }
+
+/* 段階チップ（OSI 層のような 1..N の位置表示） */
+.chips { display: flex; gap: 4px; margin-top: 7px; }
+.chips span { flex: 1; min-width: 22px; height: 22px; display: grid; place-items: center; border: 1px solid var(--line-mid); border-radius: var(--radius); font-size: 12px; font-weight: 700; color: var(--ink-muted); }
+.chips .is-active { background: var(--solid); border-color: transparent; color: var(--ink-on-solid); }
+
+.search { display: inline-flex; align-items: center; gap: 9px; width: 270px; height: 36px; padding: 0 6px 0 11px; border: 1px solid var(--line-ctl); border-radius: var(--radius); background: var(--panel); font-size: 13.5px; font-weight: 600; letter-spacing: .02em; color: var(--ink-soft); }
+.search:hover { background: var(--hover-2); }
+.kbd { margin-inline-start: auto; padding: 1px 5px; border: 1px solid var(--line-ctl); border-radius: var(--radius); font-size: 10.5px; font-weight: 700; color: var(--ink-button); }
+
+.icon-btn { display: grid; place-items: center; width: 36px; height: 36px; border: 1px solid var(--line-ctl); border-radius: var(--radius); color: var(--ink-button); }
+.icon-btn:hover { background: var(--hover-2); }
+
+.seg { display: flex; height: 36px; border: 1px solid var(--line-ctl); border-radius: var(--radius); }
+.seg button { display: grid; place-items: center; min-width: 36px; padding: 0 8px; color: var(--ink-button); font-size: 12.5px; font-weight: 800; letter-spacing: .05em; }
+.seg button + button { border-inline-start: 1px solid var(--line-ctl); }
+.seg .is-active { background: var(--solid); color: var(--ink-on-solid); }
+
+/* ---------- panel ---------- */
+.panel { position: relative; background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); min-height: 0; overflow: hidden; display: flex; flex-direction: column; }
+.panel-head { display: flex; justify-content: space-between; align-items: center; padding: 12px 14px 0; }
+.panel-head.bar { height: 40px; padding: 0 14px 0 17px; border-bottom: 1px solid var(--line-head); }
+.panel-title { font-size: 20px; line-height: 26px; font-weight: 800; letter-spacing: .07em; color: var(--ink); white-space: nowrap; }
+.panel-title.lg { font-size: 26px; line-height: 32px; letter-spacing: .08em; }
+.panel-title.sm { font-size: 19px; line-height: 24px; letter-spacing: .06em; }
+.panel-body { padding: 10px 14px; overflow: auto; min-height: 0; flex: 1; scrollbar-width: thin; scrollbar-color: var(--line-mid) transparent; }
+
+/* ---------- tabs ---------- */
+.tabs { position: relative; display: flex; height: 30px; border: 1px solid var(--line-mid); border-radius: var(--radius); }
+.tab { flex: 1 1 auto; display: inline-flex; align-items: center; justify-content: center; gap: 5px; padding: 0 5px; font-size: 11.5px; font-weight: 800; letter-spacing: .04em; color: var(--ink-button); border-inline-start: 1px solid var(--line-mid); position: relative; transition: background-color .2s; }
+.tab:first-child { border-inline-start: 0; }
+.tab:hover { background: var(--hover); }
+.tab.is-active::after { content: ""; position: absolute; left: 0; right: 0; bottom: -1px; height: 3px; background: var(--solid-2); }
+.count { min-width: 17px; padding: 0 4px; border-radius: 7px; background: var(--chip-bg); font-size: 10px; line-height: 14px; font-weight: 700; color: var(--ink-sub); text-align: center; }
+.tab.is-active .count { background: var(--solid-2); color: var(--ink-on-solid); }
+
+/* 小さな切替（ネットワーク / シーケンス のような） */
+.toggle { display: inline-flex; padding: 3px; gap: 2px; border: 1px solid var(--line-mid); border-radius: var(--radius); background: var(--panel); }
+.toggle button { display: inline-flex; align-items: center; gap: 6px; height: 24px; padding: 0 10px; font-size: 11.5px; font-weight: 800; letter-spacing: .05em; color: var(--ink-button); border-radius: var(--radius); }
+.toggle .is-active { background: var(--solid); color: var(--ink-on-solid); }
+
+/* ---------- list rows ---------- */
+.row { display: flex; align-items: center; width: 100%; min-height: 40px; padding: 0 10px 0 12px; border: 1.5px solid transparent; border-radius: var(--radius); text-align: start; border-bottom-color: var(--line-soft); transition: border-color .25s, background-color .25s; }
+.row:hover { background: var(--hover); }
+.row.is-active { border-color: var(--red-line); background: var(--red-bg); }
+.row-text { display: flex; flex-direction: column; margin-inline-start: 15px; flex: 1; min-width: 0; }
+.row-name { font-size: 14px; line-height: 17px; font-weight: 800; color: var(--ink-strong); letter-spacing: .05em; }
+.row-sub { font-size: 12.6px; line-height: 15.5px; font-weight: 500; color: var(--ink-sub); letter-spacing: .01em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.chev { color: var(--ink-button); flex: none; }
+
+.status-dot { width: 12px; height: 12px; border-radius: 50%; flex: none; }
+.status-dot.done { background: var(--green); }
+.status-dot.progress { background: var(--amber); }
+.status-dot.new { background: var(--panel); box-shadow: inset 0 0 0 2.2px var(--line-ctl); }
+
+/* ---------- steps（番号付きの縦タイムライン） ---------- */
+.steps { padding: 12px 6px 3px 27px; }
+.step { position: relative; display: flex; align-items: flex-start; padding-bottom: 10px; }
+.step:not(:last-child)::before { content: ""; position: absolute; inset-inline-start: 9px; top: 23px; bottom: 3px; border-inline-start: 1.5px dashed var(--line-ctl); }
+.step.is-done:not(:last-child)::before { border-inline-start-style: solid; border-color: var(--green); }
+.step-num { flex: none; width: 19px; height: 19px; border-radius: 50%; display: grid; place-items: center; background: #9db1d9; color: #fff; font-size: 10.5px; font-weight: 700; }
+:root[data-theme="dark"] .step-num { background: #323e56; }
+.step.is-active .step-num { background: var(--active); box-shadow: 0 0 0 3px color-mix(in srgb, var(--active) 14%, transparent); }
+.step.is-done .step-num { background: var(--green); }
+.step-text { display: flex; flex-direction: column; margin-inline-start: 11px; margin-top: -2px; }
+.step-title { font-size: 12px; line-height: 15px; font-weight: 800; letter-spacing: .05em; color: var(--ink-label); }
+.step-desc { font-size: 12px; line-height: 15px; font-weight: 500; color: var(--ink-sub); }
+.step.is-active .step-title, .step.is-done .step-title { color: var(--ink-strong); }
+
+/* ---------- detail ---------- */
+.big-name { font-size: 29px; line-height: 34px; font-weight: 800; letter-spacing: .06em; color: var(--ink); }
+.big-sub { font-size: 14px; font-weight: 500; color: var(--ink-label); margin-top: 2px; }
+.prose { margin-top: 10px; font-size: 12px; line-height: 1.4; font-weight: 500; color: var(--ink-body); }
+.badge { display: inline-flex; align-items: center; gap: 7px; height: 23px; padding: 0 9px 0 10px; background: var(--green-bg); border-radius: var(--radius); font-size: 11.5px; font-weight: 600; letter-spacing: .06em; color: var(--green-ink); }
+.badge i { width: 10px; height: 10px; border-radius: 50%; background: var(--green); }
+
+.facts { display: grid; grid-template-columns: minmax(102px, min-content) minmax(0, 1fr); column-gap: 8px; margin-top: 8px; }
+.facts > div { grid-column: 1 / -1; display: grid; grid-template-columns: subgrid; align-items: center; min-height: 30px; border-top: 1px solid var(--line-soft); }
+.facts > div:last-child { border-bottom: 1px solid var(--line-soft); }
+.facts dt { padding: 3px 0 3px 6px; font-size: 12px; line-height: 14px; font-weight: 800; color: var(--ink-strong); letter-spacing: .03em; }
+.facts dd { padding: 3px 0; font-size: 12px; line-height: 15px; font-weight: 500; color: var(--ink-body); }
+
+/* 枠付きタグ（HTTP / TCP … のピル） */
+.tag { display: inline-flex; align-items: center; height: 26px; padding: 0 9px; border: 1px solid var(--line-mid); border-radius: var(--radius); font-size: 12.5px; font-weight: 800; letter-spacing: .05em; color: var(--ink-button); background: var(--panel); }
+
+/* ---------- buttons ---------- */
+.btn { display: inline-flex; align-items: center; justify-content: center; gap: 10px; min-width: 72px; height: 30px; padding: 0 10px; border: 1px solid var(--line-ctl); border-radius: var(--radius); font-size: 12.5px; font-weight: 800; letter-spacing: .05em; color: var(--ink-button); transition: background-color .2s, opacity .25s; }
+.btn:hover { background: var(--hover-2); }
+.btn.primary { min-width: 92px; background: var(--solid); border-color: var(--solid); color: var(--ink-on-solid); }
+.btn.primary:hover { filter: brightness(1.1); }
+.btn.icon { min-width: 30px; width: 30px; padding: 0; }
+.btn:disabled { opacity: .45; cursor: default; }
+
+/* ---------- legend ---------- */
+.legend { display: flex; align-items: center; gap: 14px; margin-inline-start: 22px; font-size: 11.5px; font-weight: 600; color: var(--ink-label); }
+.legend-item { display: inline-flex; align-items: center; gap: 6px; }
+.legend-dot { width: 10px; height: 10px; border-radius: 50%; }
+.legend-note { padding-inline-start: 14px; border-inline-start: 1px solid var(--line-mid); font-weight: 500; font-style: italic; color: var(--ink-sub); }
+
+/* ---------- table ---------- */
+.table { width: calc(100% - 20px); margin: 0 10px; border-collapse: collapse; table-layout: fixed; font-size: 13px; }
+.table th { height: 21px; text-align: start; font-size: 12px; font-weight: 800; letter-spacing: .04em; color: var(--ink-label); padding-inline-start: 12px; position: sticky; top: 0; background: var(--panel); box-shadow: inset 0 -1px 0 var(--line-soft); }
+.table td { height: 23px; padding: 0 0 0 12px; font-weight: 500; color: var(--ink-body); border-bottom: 1px solid var(--line-row); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.table td.num { text-align: right; padding: 0 12px 0 0; }
+.table tr:hover td { background: var(--hover); }
+.table tr.is-current td { background: var(--selected); }
+.table tr.is-current td:first-child { box-shadow: inset 3px 0 0 var(--solid-2); }
+
+/* 番号バッジ */
+.nb { display: inline-grid; place-items: center; width: 18px; height: 18px; border-radius: 50%; color: #fff; font-size: 10.5px; font-weight: 700; vertical-align: middle; }
+.nb.blue   { background: radial-gradient(circle at 35% 30%, var(--b-blue-1),   var(--b-blue-2) 70%); }
+.nb.green  { background: radial-gradient(circle at 35% 30%, var(--b-green-1),  var(--b-green-2) 70%); }
+.nb.amber  { background: radial-gradient(circle at 35% 30%, var(--b-amber-1),  var(--b-amber-2) 70%); }
+.nb.violet { background: radial-gradient(circle at 35% 30%, var(--b-violet-1), var(--b-violet-2) 70%); }
+.nb.teal   { background: radial-gradient(circle at 35% 30%, var(--b-teal-1),   var(--b-teal-2) 70%); }
+.nb.slate  { background: radial-gradient(circle at 35% 30%, var(--b-slate-1),  var(--b-slate-2) 70%); }
+
+/* ---------- 等角図キャンバス ---------- */
+.canvas { position: relative; flex: 1; min-height: 0; }
+.canvas > svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+.canvas .toolbar { position: absolute; top: 10px; left: 10px; z-index: 1; }
+.iso-face-top   { fill: url(#face-top); }
+.iso-face-left  { fill: var(--face-left); }
+.iso-face-right { fill: var(--face-right); }
+.iso-stroke     { stroke: var(--face-stroke); stroke-width: 2; stroke-linejoin: round; }
+.iso-detail     { fill: var(--face-detail); }
+.node-name { font-size: 15.5px; font-weight: 800; fill: var(--ink-strong); letter-spacing: .04em; paint-order: stroke; stroke: var(--panel); stroke-width: 6px; stroke-linejoin: round; }
+.node-ip   { font-size: 15px; font-weight: 500; fill: var(--ink-body); letter-spacing: .05em; paint-order: stroke; stroke: var(--panel); stroke-width: 6px; stroke-linejoin: round; }
+.lane { fill: none; stroke: var(--line-ctl); stroke-width: 2; stroke-dasharray: 6 5; }
+.lane.is-active { stroke: var(--teal); stroke-width: 2.4; animation: lane-flow .55s linear infinite; }
+@keyframes lane-flow { to { stroke-dashoffset: -11; } }
+.packet-head { fill: var(--teal); }
+.packet-label { font-size: 12px; font-weight: 800; letter-spacing: .06em; fill: #fff; }
+.packet-body { fill: var(--panel); stroke: var(--teal); stroke-width: 1.5; }
+.packet-field { font-size: 11px; font-weight: 600; fill: var(--ink-body); }
+
+@media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
+
+/* =========================================================
+   動き（本家の時間とイージングを実測、2026-11-17）
+   等角図の動きは motion.js、ここは画面部品の動き
+   ========================================================= */
+
+/* タブの下線とチップのマーカーを滑らせる。JS の slideMarker() で left/width を入れる */
+.tabs.has-indicator .tab.is-active::after { display: none; }
+.tab-indicator { position: absolute; bottom: -1px; left: 0; width: 0; height: 3px; background: var(--solid-2); transition: left .42s var(--ease-out), width .42s var(--ease-out); }
+.chips { position: relative; }
+.chips.has-marker .is-active { background: transparent; }
+.chips.has-marker span { position: relative; z-index: 1; transition: color .3s, border-color .3s; }
+.chip-marker { position: absolute; top: 0; left: 0; width: 0; height: 22px; border-radius: var(--radius); background: var(--solid); transition: left .55s var(--ease-out), width .55s var(--ease-out); }
+
+/* 一覧の行を開くと手順が伸びて、各手順が 45ms ずつずれて降りてくる */
+.steps-wrap { display: grid; grid-template-rows: 0fr; visibility: hidden; transition: grid-template-rows .44s cubic-bezier(.4,0,.2,1), visibility 0s linear .44s; }
+.is-open > .steps-wrap { grid-template-rows: 1fr; visibility: visible; transition: grid-template-rows .44s cubic-bezier(.4,0,.2,1), visibility 0s; }
+.steps-wrap > .steps { min-height: 0; overflow: hidden; transition: opacity .18s; }
+:not(.is-open) > .steps-wrap > .steps { opacity: 0; }
+.is-open > .steps-wrap .step { animation: step-in .38s var(--ease-out) backwards; animation-delay: calc(.12s + var(--i, 0) * 45ms); }
+@keyframes step-in { from { opacity: 0; transform: translateY(-6px); } }
+.row .chev { transition: transform .3s var(--ease-out); }
+.is-open > .row .chev { transform: rotate(90deg); }
+
+/* 手順の番号: 進行中は回る輪、完了でチェックが描かれて弾む、つなぎ線が上から伸びる */
+.step-num { position: relative; transition: background-color .3s, box-shadow .3s; }
+.step-num > span { transition: scale .25s var(--ease-in), opacity .2s; }
+.step-num svg { position: absolute; inset: 0; margin: auto; }
+.step-num svg path { stroke-dasharray: 1; stroke-dashoffset: 1; transition: stroke-dashoffset .35s var(--ease-out) .12s; }
+.step-num::after { content: ""; position: absolute; inset: -4px; border-radius: 50%; border: 2px solid transparent; border-top-color: var(--active); border-right-color: color-mix(in srgb, var(--active) 35%, transparent); opacity: 0; scale: .6; transition: opacity .25s, scale .4s var(--ease-out); }
+.step.is-active .step-num::after { opacity: 1; scale: 1; animation: step-spin .9s linear infinite; }
+.step.is-done .step-num { animation: step-pop .42s var(--ease-out) both; }
+.step.is-done .step-num > span { scale: .3; opacity: 0; }
+.step.is-done .step-num svg path { stroke-dashoffset: 0; }
+.step:not(:last-child)::after { content: ""; position: absolute; inset-inline-start: 9px; top: 23px; bottom: 3px; border-inline-start: 1.5px solid var(--green); transform: scaleY(0); transform-origin: top; transition: transform .45s var(--ease-out) .1s; }
+.step.is-done:not(:last-child)::after { transform: none; }
+.step.is-done:not(:last-child)::before { border-inline-start-style: dashed; border-color: var(--line-ctl); }
+.step-title, .step-desc { transition: color .3s; }
+@keyframes step-spin { to { rotate: 360deg; } }
+@keyframes step-pop { 40% { scale: 1.2; } }
+
+/* 状態ドットが変わったときの弾み（JS で .is-changed を付け外し） */
+.status-dot { transition: background-color .35s, box-shadow .35s; }
+.status-dot.is-changed { animation: dot-pop .5s var(--ease-out); }
+@keyframes dot-pop { 40% { transform: scale(1.35); } }
+
+/* 表の現在行 */
+.table td { transition: background-color .4s, box-shadow .4s; }
+
+/* ボタン類 */
+.btn.speed svg { transition: transform .25s var(--ease-out); }
+.btn.speed[aria-expanded="true"] svg { transform: rotate(180deg); }
+
+/* 浮くパネル・メニュー・ダイアログの出方 */
+.float-controls { animation: controls-in .3s var(--ease-out) both; }
+.menu { animation: menu-in .18s var(--ease-out) both; transform-origin: top; }
+.dialog { animation: dialog-in .28s var(--ease-out) both; }
+@keyframes controls-in { from { opacity: 0; transform: translateY(6px); } }
+@keyframes menu-in { from { opacity: 0; transform: translateY(-4px) scale(.97); } }
+@keyframes dialog-in { from { opacity: 0; transform: translateY(8px) scale(.98); } }
+
+/* 読み込み中のきらめき */
+.pending { background: linear-gradient(90deg, transparent 0 40%, color-mix(in srgb, var(--active) 12%, transparent) 50%, transparent 60% 100%) 100% 0 / 250% 100%; animation: pending-sheen 1.4s linear infinite; }
+@keyframes pending-sheen { from { background-position: 100% 0; } to { background-position: 0 0; } }
+
+/* テーマ切替の円形ワイプ（motion.js の switchTheme）。既定のクロスフェードを消す */
+::view-transition-old(root), ::view-transition-new(root) { animation: none; mix-blend-mode: normal; }
+
+/* 等角図の追加部品（motion.js が作る要素） */
+.bm-node { transition: none; }
+.packet-tag.amber .packet-label, g.amber > .packet-label { fill: var(--amber-ink); }
+.packet-lock { fill: none; stroke: #fff; stroke-width: 1.5; stroke-linejoin: round; }
+.drop-cross { fill: none; stroke: var(--grey); stroke-width: 3; stroke-linecap: round; }
+.note-box { fill: var(--panel); stroke: var(--solid-2); stroke-width: 1.6; }
+.note.green .note-box { stroke: var(--green); }
+.note.amber .note-box { stroke: #e09a00; }
+.note-dot { fill: var(--solid-2); }
+.note.green .note-dot { fill: var(--green); }
+.note.amber .note-dot { fill: var(--amber); }
+.note-text { font-size: 12px; font-weight: 800; letter-spacing: .06em; fill: var(--ink-button); }
+
+/* Blueprint Explainer: 読み物（html-explainer の文書）用の部品。
+   blueprint.css のトークンの上に載せる。annotate と一緒に使う前提で組んである:
+   - スクロールはウィンドウ全体（固定ペインの中でスクロールさせない）
+   - 本文は main 要素に入れる（annotate のピンは main の右端の外に立つ）
+   - 目次や動く図は .anno-ui を付けて注釈の対象から外す */
+
+/* annotate の .anno-ui 既定スタイル（フォントと色）を打ち消す */
+.bp-ui.anno-ui { font: inherit; color: inherit; line-height: inherit; }
+
+html, body { margin: 0; }
+body { background: var(--bg); color: var(--ink-body); font-family: Iosevka, ui-monospace, Menlo, "Hiragino Sans", "Noto Sans JP", monospace; }
+
+/* ---------- 骨格 ---------- */
+.doc-top { display: flex; align-items: center; margin: 0; padding: 14px 24px 10px; }
+.doc-top .brand-text h1 { font-size: 22px; line-height: 26px; }
+.doc-top .brand-text p { font-size: 12.5px; }
+.doc-top .seg { margin-inline-start: auto; }
+.doc { display: grid; grid-template-columns: 250px minmax(0, 1fr); gap: 22px; align-items: start; padding: 0 24px 96px; }
+@media (max-width: 1100px) { .doc { grid-template-columns: minmax(0, 1fr); } .toc { display: none; } }
+
+/* ---------- 目次（h2 から自動生成） ---------- */
+.toc { position: sticky; top: 16px; max-height: calc(100vh - 32px); overflow: auto; scrollbar-width: thin; }
+.toc .panel-head { padding: 12px 14px 8px; }
+.toc-list { padding: 0 8px 10px; }
+.toc a { display: flex; align-items: center; min-height: 40px; padding: 4px 10px; border: 1.5px solid transparent; border-radius: var(--radius); text-decoration: none; transition: border-color .25s, background-color .25s; }
+.toc a:hover { background: var(--hover); }
+.toc a.is-current { border-color: var(--red-line); background: var(--red-bg); }
+.toc .row-text { margin-inline-start: 12px; }
+.toc .row-sub { white-space: normal; }
+.toc-progress { display: flex; gap: 3px; padding: 0 14px 12px; }
+.toc-progress i { flex: 1; height: 4px; border-radius: 1px; background: var(--chip-bg); transition: background-color .35s; }
+.toc-progress i.is-done { background: var(--green); }
+.toc-progress i.is-current { background: var(--amber); }
+
+/* ---------- 本文 ---------- */
+main { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: 30px 40px 48px; font-size: 14.5px; line-height: 1.9; min-width: 0; }
+main h1 { font-size: 28px; line-height: 1.4; font-weight: 800; letter-spacing: .05em; color: var(--ink); margin: 0 0 8px; }
+main .sub { font-size: 12.5px; color: var(--ink-muted); letter-spacing: .03em; margin: 0 0 6px; line-height: 1.8; }
+main h2 { font-size: 21px; line-height: 1.45; font-weight: 800; letter-spacing: .06em; color: var(--ink); margin: 52px 0 10px; padding-top: 22px; border-top: 1px solid var(--line-soft); scroll-margin-top: 16px; }
+main h2 .n { display: table; margin-bottom: 8px; padding: 1px 8px; border-radius: var(--radius); background: var(--solid); color: var(--ink-on-solid); font-size: 11px; line-height: 18px; letter-spacing: .1em; }
+main h3 { font-size: 15.5px; font-weight: 800; letter-spacing: .05em; color: var(--ink-strong); margin: 30px 0 8px; }
+main p { margin: 0 0 3px; }
+main .para { margin-bottom: 20px; }
+main ul, main ol { margin: 8px 0 20px; padding-left: 1.3em; }
+main li { margin: 0 0 6px; }
+main li::marker { color: var(--ink-muted); }
+main strong, main b { color: var(--ink-strong); font-weight: 800; }
+main a { color: var(--active); text-underline-offset: 3px; }
+main code { font-family: Iosevka, ui-monospace, Menlo, monospace; font-size: 12.5px; color: var(--ink-strong); background: var(--chip-bg); padding: 1px 5px; border-radius: var(--radius); }
+main pre { background: var(--hover-2); border: 1px solid var(--line-mid); border-radius: var(--radius); padding: 12px 16px; overflow-x: auto; font-size: 12.5px; line-height: 1.7; margin: 14px 0 20px; }
+main pre code { background: none; padding: 0; color: var(--ink-body); }
+
+.lead { border: 1px solid var(--line-mid); border-inline-start: 3px solid var(--solid-2); border-radius: var(--radius); background: var(--hover); padding: 16px 22px; margin: 22px 0 36px; font-size: 15px; color: var(--ink-strong); }
+
+.note { border: 1px dashed var(--line-ctl); border-radius: var(--radius); padding: 12px 18px; margin: 20px 0; font-size: 13.5px; line-height: 1.8; color: var(--ink-sub); }
+.note b { display: block; color: var(--ink-strong); letter-spacing: .04em; }
+
+details { border: 1px solid var(--line-mid); border-radius: var(--radius); margin: 20px 0; padding: 0 18px; }
+details[open] { padding-bottom: 8px; }
+summary { cursor: pointer; padding: 11px 0; font-size: 13.5px; font-weight: 800; letter-spacing: .04em; color: var(--ink-button); list-style: none; display: flex; gap: 10px; align-items: center; }
+summary::-webkit-details-marker { display: none; }
+summary::before { content: ""; width: 7px; height: 7px; border-right: 2px solid currentColor; border-bottom: 2px solid currentColor; transform: rotate(-45deg); transition: transform .3s var(--ease-out); flex: none; }
+details[open] > summary::before { transform: rotate(45deg); }
+summary:hover { color: var(--ink-strong); }
+details > :not(summary) { font-size: 14px; }
+
+/* 表（本文用。折り返しあり） */
+main table { width: 100%; border-collapse: collapse; margin: 14px 0 24px; font-size: 13px; line-height: 1.65; }
+main caption { caption-side: top; text-align: start; font-size: 12px; font-weight: 800; letter-spacing: .05em; color: var(--ink-label); padding-bottom: 6px; }
+main th { text-align: start; font-size: 12px; font-weight: 800; letter-spacing: .04em; color: var(--ink-label); padding: 6px 10px; box-shadow: inset 0 -1px 0 var(--line-mid); white-space: nowrap; }
+main td { padding: 7px 10px; border-bottom: 1px solid var(--line-row); vertical-align: top; color: var(--ink-body); }
+main tr.is-current td, main tr.hit td { background: var(--selected); }
+main tr.is-current td:first-child, main tr.hit td:first-child { box-shadow: inset 3px 0 0 var(--solid-2); }
+main td.mono { font-size: 12px; }
+main .num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+
+/* 短いラベル */
+.tag { height: 22px; padding: 0 8px; font-size: 11.5px; vertical-align: 1px; }
+.tag.t-crit { color: var(--red-line); border-color: color-mix(in srgb, var(--red-line) 50%, transparent); background: var(--red-bg); }
+.tag.t-good { color: var(--green-ink); border-color: transparent; background: var(--green-bg); }
+.tag.t-mute { color: var(--ink-muted); }
+
+/* 流れ: 箱を縦に並べ、あいだを破線の矢印でつなぐ */
+.chain { margin: 22px 0 28px; }
+.chain .step { display: block; border: 1px solid var(--line); border-radius: var(--radius); background: var(--panel); padding: 11px 16px; font-size: 14px; line-height: 1.7; }
+.chain .step b { display: block; font-size: 11.5px; letter-spacing: .08em; color: var(--ink-label); }
+.chain .step.hit { border-color: var(--red-line); background: var(--red-bg); }
+.chain .step.ok { border-color: var(--green); background: var(--green-bg); }
+.chain .arrow { position: relative; height: 26px; color: transparent; font-size: 0; }
+.chain .arrow::before { content: ""; position: absolute; left: 24px; top: 3px; bottom: 7px; border-left: 2px dashed var(--line-ctl); }
+.chain .arrow::after { content: ""; position: absolute; left: 20px; bottom: 2px; border: 5px solid transparent; border-top: 7px solid var(--line-ctl); border-bottom: 0; }
+
+/* 時系列: 状態ドットの縦タイムライン */
+.tl { margin: 22px 0 28px; }
+.tl .row { position: relative; display: flex; gap: 16px; padding: 0 0 18px 26px; }
+.tl .row::before { content: ""; position: absolute; left: 0; top: 7px; width: 12px; height: 12px; border-radius: 50%; background: var(--panel); box-shadow: inset 0 0 0 2.2px var(--line-ctl); }
+.tl .row:not(:last-child)::after { content: ""; position: absolute; left: 5px; top: 23px; bottom: 2px; border-left: 1.5px dashed var(--line-ctl); }
+.tl .row.key::before { background: var(--red-line); box-shadow: none; }
+.tl .row.fix::before { background: var(--green); box-shadow: none; }
+.tl .row.now::before { background: var(--amber); box-shadow: none; }
+.tl .d { flex: 0 0 108px; font-size: 12px; font-weight: 700; color: var(--ink-label); padding-top: 2px; }
+.tl .t { flex: 1; font-size: 14px; line-height: 1.75; }
+.tl .t b { display: block; }
+
+/* 番号付きの手順 */
+.phase { counter-reset: ph; margin: 18px 0 24px; padding: 0; list-style: none; }
+.phase li { position: relative; padding: 0 0 14px 34px; margin: 0; }
+.phase li::before { counter-increment: ph; content: counter(ph); position: absolute; left: 0; top: 3px; width: 19px; height: 19px; border-radius: 50%; background: var(--active); color: #fff; font-size: 10.5px; font-weight: 700; display: grid; place-items: center; }
+.phase li:not(:last-child)::after { content: ""; position: absolute; left: 9px; top: 26px; bottom: 4px; border-left: 1.5px dashed var(--line-ctl); }
+.phase b { display: block; font-size: 14px; }
+.phase span { font-size: 13.5px; color: var(--ink-sub); }
+
+/* しきい値の目盛り */
+.meter { margin: 24px 0 8px; }
+.meter .track { position: relative; height: 30px; border: 1px solid var(--line); border-radius: var(--radius); overflow: hidden; background: var(--hover); }
+.meter .fill { position: absolute; left: 0; top: 0; bottom: 0; background: var(--solid); }
+.meter .mark { position: absolute; top: 0; bottom: 0; width: 2px; background: var(--ink-strong); }
+.meter .mark.crit { background: var(--red-line); }
+.meter .labels { position: relative; height: 50px; margin-top: 6px; font-size: 11.5px; color: var(--ink-sub); }
+.meter .labels span { position: absolute; transform: translateX(-50%); text-align: center; line-height: 1.5; white-space: nowrap; }
+.meter .labels span b { display: block; font-variant-numeric: tabular-nums; color: var(--ink-strong); }
+
+/* 並べて比べる 2 枚 */
+.row2 { display: flex; gap: 12px; flex-wrap: wrap; margin: 20px 0; }
+.row2 > div { flex: 1 1 240px; border: 1px solid var(--line); border-radius: var(--radius); padding: 12px 16px; font-size: 13.5px; line-height: 1.75; }
+.row2 h4 { margin: 0 0 6px; font-size: 12px; font-weight: 800; letter-spacing: .06em; color: var(--ink-label); }
+
+/* 内部構造の帯 */
+.pagemap { margin: 22px 0 6px; }
+.pagemap .bar { display: flex; height: 50px; border: 1px solid var(--line); border-radius: var(--radius); overflow: hidden; font-size: 11.5px; line-height: 1.45; }
+.pagemap .bar > div { display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; padding: 4px 6px; border-inline-end: 1px solid var(--line-mid); }
+.pagemap .bar > div:last-child { border-inline-end: 0; }
+.pagemap .hdr { flex: 0 0 68px; background: var(--chip-bg); color: var(--ink-sub); }
+.pagemap .lp, .pagemap .tup { flex: 0 0 150px; background: var(--selected); color: var(--ink-strong); }
+.pagemap .free { flex: 1; color: var(--ink-muted); }
+.pagemap .dead { background: var(--red-bg) !important; color: var(--red-line) !important; }
+.pagemap .cap { font-size: 12px; color: var(--ink-muted); margin-top: 8px; }
+
+/* 用語と値の表（blueprint.css の .facts を本文幅で使う） */
+main .facts { margin: 14px 0 22px; }
+main .facts dt, main .facts dd { font-size: 13px; line-height: 1.6; padding-block: 6px; }
+
+/* ---------- 動く図（等角図の舞台） ---------- */
+.figure { margin: 24px 0 28px; border: 1px solid var(--line); border-radius: var(--radius); overflow: hidden; }
+.figure .canvas { position: relative; aspect-ratio: 16 / 9; }
+.figure .canvas > svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+.figure .fig-bar { display: flex; align-items: center; gap: 4px; height: 40px; padding: 0 6px 0 14px; border-top: 1px solid var(--line-head); }
+.figure .fig-now { flex: 1; min-width: 0; font-size: 12.5px; font-weight: 800; letter-spacing: .05em; color: var(--ink-strong); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.figure .legend { margin-inline-start: 0; margin-inline-end: 10px; }
+.figure + .cap, .fig-cap { font-size: 12px; color: var(--ink-muted); margin: -18px 0 24px; }
+
+</style>
+<style>
+/* ---------- この文書だけの追加: タブと、命令を1つずつ進める図 ---------- */
+main { position: relative; }
+.doc-tabs { position: sticky; top: 0; z-index: 5; height: 38px; margin: 26px 0 0; background: var(--panel); border-color: var(--line); overflow-x: auto; scrollbar-width: none; }
+.doc-tabs .tab { flex: 1 0 auto; padding: 0 10px; font-size: 12px; white-space: nowrap; background: none; border-top: 0; border-bottom: 0; border-inline-end: 0; cursor: pointer; font-family: inherit; }
+.doc-tabs .tab b { color: var(--ink-muted); font-weight: 800; }
+.doc-tabs .tab.is-active { background: var(--selected); color: var(--ink-strong); }
+.doc-tabs .tab.is-active b { color: inherit; }
+/* 表示していないタブは画面のはるか上に退避する。display:none にすると annotate のピンが画面の左上に集まるため */
+.tabp:not(.is-active) { position: absolute; top: -200000px; left: 0; right: 0; height: 0; overflow: hidden; visibility: hidden; pointer-events: none; }
+.tabp > h2:first-child { margin-top: 30px; padding-top: 0; border-top: 0; }
+.tab-foot { display: flex; justify-content: space-between; gap: 12px; margin-top: 44px; padding-top: 18px; border-top: 1px solid var(--line-soft); }
+.tab-foot a.btn { text-decoration: none; color: var(--ink-button); min-width: 0; padding: 0 14px; }
+.tab-foot a.btn.primary { color: var(--ink-on-solid); }
+.tab-foot span { flex: 1; }
+
+.mc { position: relative; }
+.mc-body { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, .8fr) minmax(0, 1.5fr); gap: 22px; padding: 16px 18px 12px; align-items: start; }
+@media (max-width: 860px) { .mc-body { grid-template-columns: minmax(0, 1fr); } }
+.mc-h { font-size: 11.5px; font-weight: 800; letter-spacing: .06em; color: var(--ink-label); margin-bottom: 7px; line-height: 1.5; }
+.mc-h small { margin-inline-start: 8px; font-size: 11px; font-weight: 500; letter-spacing: 0; color: var(--ink-muted); }
+.mc-line { display: grid; grid-template-columns: 14px 54px minmax(0, 1fr); align-items: center; height: 27px; padding: 0 8px 0 4px; border: 1px solid transparent; border-radius: var(--radius); font-size: 12.5px; line-height: 1; color: var(--ink-body); white-space: nowrap; }
+.mc-code.no-addr .mc-line { grid-template-columns: 14px 0 minmax(0, 1fr); }
+.mc-line .a { font-size: 11.5px; color: var(--ink-muted); overflow: hidden; }
+.mc-line .m { color: var(--teal); font-size: 10px; opacity: 0; }
+.mc-line.is-next .m { opacity: 1; }
+.mc-line.is-run { background: var(--selected); border-color: var(--line); color: var(--ink-strong); font-weight: 800; }
+.mc-label { height: 24px; padding: 8px 8px 0 18px; font-size: 11.5px; line-height: 1; font-weight: 800; color: var(--ink-label); }
+.mc-reg { display: grid; grid-template-columns: 40px minmax(0, 1fr); align-items: center; height: 30px; margin-bottom: 4px; padding: 0 9px; border: 1px solid var(--line-mid); border-radius: var(--radius); font-size: 12.5px; line-height: 1; }
+.mc-reg b { color: var(--ink-label); font-weight: 800; }
+.mc-reg span { text-align: right; color: var(--ink-strong); font-weight: 700; font-variant-numeric: tabular-nums; }
+.mc-reg[data-p="rsp"] b { color: var(--teal); }
+.mc-reg[data-p="rbp"] b { color: var(--b-violet-2); }
+.mc-stack { position: relative; padding-right: 118px; }
+.mc-cell { display: grid; grid-template-columns: 56px minmax(0, 1fr); align-items: center; height: 34px; }
+.mc-cell .a { padding-right: 10px; text-align: right; font-size: 11.5px; line-height: 1; color: var(--ink-sub); }
+.mc-cell .v { box-sizing: border-box; height: 35px; margin-bottom: -1px; display: flex; align-items: center; justify-content: center; gap: 8px; padding: 0 6px; border: 1px dashed var(--line-ctl); border-radius: var(--radius); font-size: 12.5px; line-height: 1; color: var(--ink-muted); white-space: nowrap; overflow: hidden; }
+.mc-cell .v small { font-size: 11px; color: var(--ink-muted); }
+.mc-cell.is-used .v { position: relative; border: 1.5px solid var(--line); background: var(--selected); color: var(--ink-strong); font-weight: 700; }
+.mc-cell.is-used .v small { color: var(--ink-sub); font-weight: 500; }
+.mc-ptr { position: absolute; top: 0; left: calc(100% - 112px + var(--slot) * 56px); height: 34px; display: flex; align-items: center; gap: 4px; font-size: 12.5px; line-height: 1; font-weight: 800; color: var(--teal); transition: top .55s var(--ease-out), opacity .2s; }
+.mc-ptr::before { content: ""; border: 5.5px solid transparent; border-right: 9px solid currentColor; border-left: 0; }
+.mc-ptr[data-p="rbp"] { color: var(--b-violet-2); }
+.mc-note { min-height: 46px; padding: 9px 18px 10px; border-top: 1px solid var(--line-soft); font-size: 13px; line-height: 1.75; color: var(--ink-strong); }
+.mc .fig-bar .btn { min-width: 0; padding: 0 12px; }
+.mc .fig-bar .btn.icon { padding: 0; }
+.mc-chip { position: absolute; left: 0; top: 0; z-index: 3; padding: 0 12px; height: 28px; display: flex; align-items: center; border-radius: var(--radius); background: var(--solid); color: var(--ink-on-solid); font-size: 12.5px; line-height: 1; font-weight: 800; white-space: nowrap; pointer-events: none; }
+@keyframes mc-flash { from { box-shadow: 0 0 0 2.5px var(--amber); } to { box-shadow: 0 0 0 2.5px transparent; } }
+.is-flash, .mc-cell.is-flash .v { animation: mc-flash 1.1s var(--ease-out); }
+.mc-cell.is-flash { animation: none; }
+@media (prefers-reduced-motion: reduce) { .mc-ptr { transition: none; } .is-flash, .mc-cell.is-flash .v { animation: none; } }
+.mc-body.no-stack { grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr); }
+@media (max-width: 860px) { .mc-body.no-stack { grid-template-columns: minmax(0, 1fr); } }
+.doc-top .brand-text p a { color: inherit; text-underline-offset: 3px; }
+
+/* リングバッファの図 */
+.rb-body { padding: 18px 18px 12px; }
+.rb-slots { display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); gap: 6px; max-width: 640px; margin: 0 auto; }
+.rb-slot { display: grid; justify-items: center; gap: 4px; font-size: 11.5px; line-height: 1; color: var(--ink-muted); }
+.rb-slot .v { box-sizing: border-box; width: 100%; height: 40px; display: grid; place-items: center; border: 1px dashed var(--line-ctl); border-radius: var(--radius); font-size: 14px; font-weight: 500; color: var(--ink-muted); }
+.rb-slot.is-used .v { border: 1.5px solid var(--line); background: var(--selected); color: var(--ink-strong); font-weight: 800; }
+.rb-slot .m { height: 12px; font-weight: 800; color: var(--teal); white-space: nowrap; }
+.rb-vars { display: flex; flex-wrap: wrap; gap: 6px 22px; justify-content: center; margin-top: 12px; font-size: 12.5px; line-height: 1.6; color: var(--ink-sub); }
+.rb-vars b { color: var(--ink-strong); }
+.rb .fig-bar .btn { min-width: 0; padding: 0 12px; }
+.rb .fig-bar .btn.icon { padding: 0; }
+
+/* チェックリスト */
+.checks { list-style: none; padding: 0; margin: 10px 0 24px; }
+.checks li { margin: 0; border-bottom: 1px solid var(--line-row); }
+.checks label { display: flex; align-items: center; gap: 12px; padding: 8px 6px; cursor: pointer; }
+.checks label:hover { background: var(--hover); }
+.checks input { width: 16px; height: 16px; margin: 0; accent-color: var(--solid); flex: none; }
+</style>
+</head>
+<body>
+
+<header class="doc-top bp-ui anno-ui">
+  <div class="brand">
+    <div class="logo-frame">
+      <i class="corner tl"></i><i class="corner tr"></i><i class="corner bl"></i><i class="corner br"></i>
+      <svg class="logo-cube" viewBox="0 0 64 64" aria-hidden="true"><g fill="currentColor" stroke="var(--bg)" stroke-width="2.4" stroke-linejoin="round"><path d="M32 3 L58 16.5 L32 30 L6 16.5 Z"/><path d="M6 16.5 L32 30 L32 45.5 L6 32 Z"/><path d="M58 16.5 L32 30 L32 45.5 L58 32 Z"/><path d="M6 32 L32 45.5 L32 61 L6 47.5 Z"/><path d="M58 32 L32 45.5 L32 61 L58 47.5 Z"/></g></svg>
+    </div>
+    <div class="brand-text">
+      <h1>READ <em>ASSEMBLY</em></h1>
+      <p><a href="../../">Day 1</a>｜Chapter 5</p>
+    </div>
+  </div>
+  <div class="seg" id="theme"><button data-t="light" title="ライト">☀</button><button data-t="dark" title="ダーク">☾</button></div>
+</header>
+
+<div class="doc">
+  <nav class="toc panel bp-ui anno-ui" aria-label="目次">
+    <div class="panel-head"><h2 class="panel-title sm">目次</h2></div>
+    <div class="toc-progress"></div>
+    <div class="toc-list"></div>
+  </nav>
+
+<main>
+
+<h1>Hands-on：アセンブリを読む</h1>
+<p class="sub">Chapter 5 ／ 目安40分 ／ 自分の手でアセンブリを出力し、デバッガで動きを確かめる</p>
+
+<div class="lead">
+<p>ここからは実際に手を動かします。</p>
+<p>同じC++のコードを、最適化なしと最適化ありでコンパイルし、出てくるアセンブリを比べます。</p>
+<p>そのあとデバッガで実行を止め、Chapter 3で見たレジスタとスタックの動きを、実物で確かめます。</p>
+</div>
+
+<div id="tabs-top"></div>
+<div class="tabs doc-tabs bp-ui anno-ui" role="tablist"></div>
+
+<!-- ======================= Exercise 1 ======================= -->
+<section class="tabp is-active" data-slug="ex1" data-tab="Ex.1" data-name="アセンブリを出力する">
+<h2><span class="n">EXERCISE 1</span>C++を機械語に近い形で観察する</h2>
+
+<div class="para">
+<p><code>example.cpp</code>を作ります。</p>
+</div>
+
+<pre><code>extern "C" __attribute__((noinline))
+int add(int a, int b) {
+    int sum = a + b;
+    return sum;
+}
+
+int main(int argc, char**) {
+    int result = add(argc, 2);
+    return result * 3;
+}</code></pre>
+
+<div class="para">
+<p>このコードには、観察しやすくするための工夫が3つ入っています。</p>
+</div>
+
+<table>
+<caption>観察のための工夫</caption>
+<thead><tr><th>書き方</th><th>理由</th></tr></thead>
+<tbody>
+<tr><td><code>noinline</code></td><td>コンパイラが<code>add</code>の中身を<code>main</code>に埋め込んで、関数呼び出しを消してしまうのを防ぐ</td></tr>
+<tr><td><code>extern "C"</code></td><td>アセンブリの中の関数名を、<code>add</code>という読みやすい名前のままにする</td></tr>
+<tr><td><code>argc</code>を使う</td><td>引数が定数だと、コンパイラが結果を先に計算してしまう。実行するまで分からない値を渡す</td></tr>
+</tbody>
+</table>
+
+<h3>最適化なしでコンパイルする</h3>
+
+<pre><code>c++ -O0 -g -fno-omit-frame-pointer \
+    example.cpp -o example</code></pre>
+
+<div class="para">
+<p>これは、Exercise 3でデバッガにかける実行ファイルです。</p>
+<p>次に、アセンブリをファイルに出力します。</p>
+<p>x86-64では次のコマンドです。</p>
+</div>
+
+<pre><code>c++ -O0 -S -masm=intel \
+    -fno-omit-frame-pointer \
+    example.cpp -o example-O0.s</code></pre>
+
+<div class="para">
+<p>ARM64では<code>-masm=intel</code>を外します。</p>
+</div>
+
+<pre><code>c++ -O0 -S \
+    -fno-omit-frame-pointer \
+    example.cpp -o example-O0.s</code></pre>
+
+<table>
+<caption>オプションの意味</caption>
+<thead><tr><th>オプション</th><th>意味</th></tr></thead>
+<tbody>
+<tr><td><code>-O0</code></td><td>最適化をしない</td></tr>
+<tr><td><code>-O2</code></td><td>一般的な最適化を有効にする</td></tr>
+<tr><td><code>-g</code></td><td>デバッガ用の情報を付ける</td></tr>
+<tr><td><code>-S</code></td><td>実行ファイルではなく、アセンブリのテキストを出力する</td></tr>
+<tr><td><code>-masm=intel</code></td><td>x86-64のアセンブリを、この教材と同じIntel記法で出力する</td></tr>
+<tr><td><code>-fno-omit-frame-pointer</code></td><td>Frame Pointerを省略しないよう指示する</td></tr>
+</tbody>
+</table>
+
+<h3>最適化ありでコンパイルする</h3>
+
+<pre><code>c++ -O2 -S -masm=intel \
+    -fno-omit-frame-pointer \
+    example.cpp -o example-O2.s</code></pre>
+
+<div class="para">
+<p>ARM64では、ここでも<code>-masm=intel</code>を外します。</p>
+<p>2つのファイルを比べます。</p>
+</div>
+
+<pre><code>diff -u example-O0.s example-O2.s</code></pre>
+
+<div class="note">
+<b>手元にコンパイラがない場合</b>
+<p><a href="https://godbolt.org/">Compiler Explorer</a>にコードを貼ると、ブラウザの中でアセンブリを見られます。</p>
+<p>コンパイラの種類とオプションを切り替えて、結果の違いをその場で比べられます。</p>
+</div>
+</section>
+
+<!-- ======================= Exercise 2 ======================= -->
+<section class="tabp" data-slug="ex2" data-tab="Ex.2" data-name="アセンブリを解読する">
+<h2><span class="n">EXERCISE 2</span>実際のアセンブリを解読する</h2>
+
+<div class="para">
+<p>x86-64のLinuxで、GCCが出力した<code>add</code>のアセンブリです。</p>
+</div>
+
+<h3>最適化なし</h3>
+
+<pre><code>add:
+    push rbp
+    mov rbp, rsp
+
+    mov DWORD PTR -20[rbp], edi
+    mov DWORD PTR -24[rbp], esi
+
+    mov edx, DWORD PTR -20[rbp]
+    mov eax, DWORD PTR -24[rbp]
+
+    add eax, edx
+
+    mov DWORD PTR -4[rbp], eax
+    mov eax, DWORD PTR -4[rbp]
+
+    pop rbp
+    ret</code></pre>
+
+<div class="para">
+<p><code>DWORD PTR -20[rbp]</code>は、<code>[rbp-20]</code>と同じ意味の別の書き方です。</p>
+<p>「rbpから20引いた番地にある、4バイトの値」を表します。</p>
+<p>まず自分で1行ずつ読んでから、次の図で確かめてください。</p>
+<p>図は、<code>main</code>が<code>add(1, 2)</code>を呼んだ直後から始まります。</p>
+</div>
+
+<div class="figure bp-ui anno-ui mc" id="mc-o0"></div>
+<p class="fig-cap">最適化なしのadd。引数をいったんスタックに書き、読み直してから足しています。</p>
+
+<table>
+<caption>各命令の意味</caption>
+<thead><tr><th>命令</th><th>意味</th></tr></thead>
+<tbody>
+<tr><td><code>push rbp</code></td><td>元のFrame Pointerを保存する</td></tr>
+<tr><td><code>mov rbp, rsp</code></td><td>フレームの基準を設定する</td></tr>
+<tr><td><code>mov -20[rbp], edi</code></td><td>引数aをスタックに保存する</td></tr>
+<tr><td><code>mov -24[rbp], esi</code></td><td>引数bをスタックに保存する</td></tr>
+<tr><td><code>mov edx, -20[rbp]</code></td><td>aを読み込む</td></tr>
+<tr><td><code>mov eax, -24[rbp]</code></td><td>bを読み込む</td></tr>
+<tr><td><code>add eax, edx</code></td><td>加算する</td></tr>
+<tr><td><code>mov -4[rbp], eax</code></td><td>結果をsumとして保存する</td></tr>
+<tr><td><code>mov eax, -4[rbp]</code></td><td>sumを戻り値として読み込む</td></tr>
+<tr><td><code>pop rbp</code></td><td>Frame Pointerを復元する</td></tr>
+<tr><td><code>ret</code></td><td>呼び出し元に戻る</td></tr>
+</tbody>
+</table>
+
+<div class="para">
+<p>最適化なしのコードは、C++のソースを1行ずつ忠実に命令へ置き換えています。</p>
+<p><code>a</code>、<code>b</code>、<code>sum</code>のそれぞれに、スタック上の置き場所が割り当てられています。</p>
+<p>レジスタに入っている値をスタックに書き、すぐ同じ値を読み直す、という無駄な往復があるのはそのためです。</p>
+</div>
+
+<h3>最適化あり</h3>
+
+<pre><code>add:
+    lea eax, [rdi+rsi]
+    ret</code></pre>
+
+<div class="para">
+<p>11命令が2命令になりました。</p>
+<p><code>lea</code>は本来、番地を計算する命令です。</p>
+<p><code>[rdi+rsi]</code>は「rdiとrsiを足した番地」という式で、<code>lea</code>はその番地の中身を読まずに、計算した値そのものを<code>eax</code>に入れます。</p>
+<p>結果として、メモリに一切触らない足し算になっています。</p>
+</div>
+
+<h3>考察課題</h3>
+
+<div class="para">
+<p>自分の答えを考えてから開いてください。</p>
+</div>
+
+<details>
+<summary><code>sum</code>はどこに行ったのか</summary>
+<div class="para">
+<p>変数としては消えました。</p>
+<p><code>sum</code>は<code>a + b</code>の結果に名前を付けただけなので、足した結果を直接、戻り値のレジスタ<code>eax</code>に入れれば済みます。</p>
+<p>C++の変数は、機械語のどこかに必ず対応するものがあるわけではありません。</p>
+</div>
+</details>
+
+<details>
+<summary>なぜスタックへの保存が不要になったのか</summary>
+<div class="para">
+<p>引数は最初からレジスタ（rdiとrsi）に入っていて、計算もレジスタだけでできるからです。</p>
+<p>最適化なしのときは、デバッガで変数を見られるように、すべての変数にスタック上の場所を与えていました。</p>
+</div>
+</details>
+
+<details>
+<summary>なぜ<code>push rbp</code>が消えたのか</summary>
+<div class="para">
+<p>この関数はスタックを使わず、ほかの関数も呼ばないので、フレームの基準が必要ないからです。</p>
+<p><code>-fno-omit-frame-pointer</code>を付けていても、コンパイラはこのような関数でFrame Pointerの設定を省くことがあります。</p>
+<p>手元のコンパイラで<code>push rbp</code>が残っていたら、それも正しい結果です。</p>
+</div>
+</details>
+
+<details>
+<summary><code>lea</code>と<code>add</code>はどのように異なるのか</summary>
+<div class="para">
+<p><code>add eax, edx</code>は、結果で左側のオペランドを上書きします。</p>
+<p><code>lea</code>は、足す2つのレジスタとは別のレジスタに結果を入れられます。</p>
+<p>そのため、<code>mov</code>で値を移してから<code>add</code>する2命令を、1命令で済ませられます。</p>
+<p>また<code>add</code>は、結果が0かどうかなどを記録するフラグを更新しますが、<code>lea</code>は更新しません。</p>
+</div>
+</details>
+
+<details>
+<summary>命令数が減った割合だけ、実行時間も短くなるのか</summary>
+<div class="para">
+<p>比例しません。</p>
+<p>命令ごとにかかる時間が違い、メモリを読み書きする命令は、レジスタだけの命令より時間がかかります。</p>
+<p>また現代のCPUは複数の命令を並行して実行するので、命令数と時間は単純には対応しません。</p>
+<p>性能は、命令数ではなく実測で判断します。</p>
+</div>
+</details>
+
+<h3>発展問題</h3>
+
+<div class="para">
+<p>最適化なしのコードには、<code>sub rsp, 32</code>のような、スタックを確保する命令がありません。</p>
+<p>それなのに、<code>mov DWORD PTR -20[rbp], edi</code>でスタックに書き込んでいます。</p>
+<p>図でも、rspより上の、破線の枠のマスに値が書かれていました。</p>
+<p>なぜ問題にならないのでしょうか。</p>
+</div>
+
+<details>
+<summary>答えを見る</summary>
+<div class="para">
+<p>Red Zoneという決まりがあるからです。</p>
+<p>System V AMD64 ABIでは、RSPより下（低位側）の128バイトを、一定の条件で一時的な置き場として使ってよいことになっています。</p>
+<p>この領域は、割り込みなどで勝手に上書きされないことが保証されています。</p>
+<p>ただし、別の関数を<code>call</code>すると、戻り先がこの領域にpushされて壊れます。</p>
+<p>そのためRed Zoneを使えるのは、<code>add</code>のように別の関数を呼ばない関数（Leaf Function）だけです。</p>
+<p>rspを動かす命令を省けるので、そのぶん速くなります。</p>
+</div>
+</details>
+</section>
+
+<!-- ======================= Exercise 3 ======================= -->
+<section class="tabp" data-slug="ex3" data-tab="Ex.3" data-name="デバッガで観察する">
+<h2><span class="n">EXERCISE 3</span>デバッガで観察する</h2>
+
+<div class="para">
+<p>Exercise 1で作った実行ファイル<code>example</code>を、デバッガの中で動かします。</p>
+<p><code>add</code>の先頭で実行を止め、レジスタとスタックの中身を表示します。</p>
+<p>macOSではLLDB、LinuxではGDBを使います。</p>
+</div>
+
+<h3>macOS・LLDB</h3>
+
+<pre><code>lldb ./example</code></pre>
+
+<pre><code>breakpoint set --name add
+run</code></pre>
+
+<div class="para">
+<p>停止したら、次のコマンドで状態を見ます。</p>
+</div>
+
+<table>
+<caption>LLDBのコマンド</caption>
+<thead><tr><th>コマンド</th><th>表示されるもの</th></tr></thead>
+<tbody>
+<tr><td><code>bt</code></td><td>どの関数からどの順に呼ばれたか（バックトレース）</td></tr>
+<tr><td><code>frame variable</code></td><td>いまの関数のローカル変数と引数</td></tr>
+<tr><td><code>register read</code></td><td>レジスタの値</td></tr>
+<tr><td><code>disassemble --frame</code></td><td>いまの関数のアセンブリ</td></tr>
+<tr><td><code>si</code></td><td>1命令だけ実行して止まる</td></tr>
+</tbody>
+</table>
+
+<div class="para">
+<p>見たいレジスタだけを指定することもできます。</p>
+<p>x86-64では次のとおりです。</p>
+</div>
+
+<pre><code>register read rip rsp rbp edi esi eax</code></pre>
+
+<div class="para">
+<p>ARM64では次のとおりです。</p>
+</div>
+
+<pre><code>register read pc sp x29 x30 w0 w1</code></pre>
+
+<div class="para">
+<p>スタックの中身は、Stack Pointerの位置から8バイトずつ8個表示します。</p>
+</div>
+
+<pre><code>memory read --format x --size 8 --count 8 $sp</code></pre>
+
+<h3>Linux・GDB</h3>
+
+<pre><code>gdb ./example</code></pre>
+
+<pre><code>break add
+run
+bt
+info frame
+info registers
+disassemble add</code></pre>
+
+<div class="para">
+<p>x86-64では、次のコマンドでスタックを表示します。</p>
+</div>
+
+<pre><code>x/8gx $rsp</code></pre>
+
+<div class="para">
+<p>これは「<code>$rsp</code>の番地から、8バイト単位で8個、16進数で表示する」という意味です。</p>
+<p>表示は低位アドレスから順に並ぶので、Chapter 3の図と同じ向きになります。</p>
+<p>1命令ずつ進めるには<code>si</code>を使います。</p>
+</div>
+
+<div class="note">
+<b>ブレークポイントの位置について</b>
+<p>関数名やソースの行に置いたブレークポイントは、関数の開始処理（<code>push rbp</code>と<code>mov rbp, rsp</code>）が済んだあとで止まることがあります。</p>
+<p>関数に入った瞬間から観察したい場合は、<code>disassemble</code>で先頭の命令の番地を調べ、その番地にブレークポイントを置きます。</p>
+</div>
+
+<h3>記録すること</h3>
+
+<div class="para">
+<p><code>si</code>で1命令ずつ進めながら、次の値を書き留めます。</p>
+<p>Chapter 3の図で見た動きと、実物が一致するかを確かめるのが目的です。</p>
+</div>
+
+<table>
+<caption>観察の記録</caption>
+<thead><tr><th>観察対象</th><th>どこを見るか</th></tr></thead>
+<tbody>
+<tr><td>CPUアーキテクチャ</td><td><code>uname -m</code></td></tr>
+<tr><td>addの先頭の番地</td><td><code>disassemble</code>の1行目</td></tr>
+<tr><td>第1引数の値</td><td>x86-64は<code>edi</code>、ARM64は<code>w0</code></td></tr>
+<tr><td>第2引数の値</td><td>x86-64は<code>esi</code>、ARM64は<code>w1</code></td></tr>
+<tr><td>Stack Pointer</td><td>x86-64は<code>rsp</code>、ARM64は<code>sp</code></td></tr>
+<tr><td>戻り先の番地</td><td>x86-64はスタックの先端、ARM64は<code>x30</code></td></tr>
+<tr><td>加算後のレジスタ</td><td>x86-64は<code>eax</code>、ARM64は<code>w0</code></td></tr>
+<tr><td>関数終了後のStack Pointer</td><td><code>ret</code>の直後の<code>rsp</code>または<code>sp</code></td></tr>
+</tbody>
+</table>
+
+<div class="para">
+<p>戻り先の番地が、<code>main</code>の中の<code>call add</code>の次の命令を指していることを、<code>disassemble</code>の結果と見比べて確かめてください。</p>
+</div>
+</section>
+
+</main>
+</div>
+
+<script>
+/* Blueprint Motion: Protocol Explorer 風のアニメーション部品。
+   本家を読んで取った時間とイージング（2026-11-17 実測）で書き直したもの。
+   依存なし。window.BlueprintMotion に生やす。
+
+   使い方の最小例:
+     const M = BlueprintMotion
+     const stage = M.createStage(svg, { nodes, links })
+     const run = M.token()
+     await stage.show(['client', 'router'], run)
+     await stage.send({ route: ['client', 'router'], color: 'blue', label: 'DNS QUERY', fields: ['A www.example.com'] }, run)
+*/
+(() => {
+  const NS = 'http://www.w3.org/2000/svg'
+  const reduced = matchMedia('(prefers-reduced-motion: reduce)')
+
+  // ---------- 時間とイージング ----------
+  const ease = {
+    out: t => 1 - (1 - t) ** 3,                              // 出てくる・伸びる
+    in: t => t * t * t,                                      // 消える・縮む
+    inOut: t => t < .5 ? 4 * t ** 3 : 1 - (-2 * t + 2) ** 3 / 2, // カメラ
+    back: t => 1 + 2.2 * (t - 1) ** 3 + 1.2 * (t - 1) ** 2,  // ポンと弾んで止まる
+  }
+  // 本家の値（ms と px/ms）
+  const T = {
+    nodeEnter: 650, nodeEnterDrop: 46, nodeStagger: 110,
+    nodeExit: 380, nodeExitRise: 30,
+    bump: 340, bumpHeight: 5,
+    ring: 700, ringFrom: 14, ringGrow: 46,
+    laneGrow: 520, laneShrink: 300, laneOffset: 5.5,
+    packetSpeed: .21, packetPop: 220, hopPause: 140, packetGap: 480, packetFade: 180,
+    trail: [10, 20, 30],
+    lostDrop: 520,
+    notePop: 320, noteHold: 1500, noteOut: 200,
+    camera: 1100,
+  }
+  const COLORS = { idle: 'var(--line-ctl)', navy: '#0b3aa8', blue: '#1f6fe8', green: '#12a56b', amber: '#f2ac0a', violet: '#7656e0', teal: '#0e95a3', slate: '#5d6f95' }
+
+  // 再生速度と一時停止は全アニメーション共通の時計で持つ
+  const clock = { speed: 1, paused: false }
+  const token = () => ({ cancelled: false })
+
+  function tween(ms, run, fn = () => {}) {
+    return new Promise(done => {
+      if (reduced.matches) { fn(1); return done() }
+      let last = null, elapsed = 0
+      const tick = now => {
+        if (run?.cancelled) return done()
+        if (last !== null && !clock.paused) elapsed += (now - last) * clock.speed
+        last = now
+        const p = ms > 0 ? Math.min(1, elapsed / ms) : 1
+        fn(p)
+        p < 1 ? requestAnimationFrame(tick) : done()
+      }
+      requestAnimationFrame(tick)
+    })
+  }
+  const wait = (ms, run) => tween(ms, run)
+
+  const el = (tag, attrs = {}, parent) => {
+    const n = document.createElementNS(NS, tag)
+    for (const [k, v] of Object.entries(attrs)) n.setAttribute(k, v)
+    parent?.appendChild(n)
+    return n
+  }
+  const lerp = ([x1, y1, x2, y2], t) => ({ x: x1 + (x2 - x1) * t, y: y1 + (y2 - y1) * t })
+  const len = ([x1, y1, x2, y2]) => Math.hypot(x2 - x1, y2 - y1)
+
+  // ---------- 舞台 ----------
+  // nodes: { id: { x, y, svg: '<g>…</g>'（x,y を原点に描いた機器）, name, ip } }
+  // links: [['client', 'router'], …]  双方向に 2 本の車線を平行に引く
+  function createStage(svg, { nodes, links, padding = 60 }) {
+    svg.querySelectorAll('[data-bm]').forEach(n => n.remove())
+    const layerLanes = el('g', { 'data-bm': 'lanes' }, svg)
+    const layerNodes = el('g', { 'data-bm': 'nodes' }, svg)
+    const layerFx = el('g', { 'data-bm': 'fx' }, svg)
+    const layerPackets = el('g', { 'data-bm': 'packets' }, svg)
+
+    // 矢印の先端（色ごと）
+    const defs = el('defs', { 'data-bm': 'defs' }, svg)
+    for (const [k, c] of Object.entries(COLORS)) {
+      const m = el('marker', { id: `bm-head-${k}`, viewBox: '0 0 10 10', refX: 7, refY: 5, markerWidth: 6.2, markerHeight: 6.2, orient: 'auto-start-reverse' }, defs)
+      el('path', { d: 'M0,0.6 L10,5 L0,9.4 Z', fill: c }, m)
+    }
+
+    const nodeEls = {}
+    for (const [id, n] of Object.entries(nodes)) {
+      const g = el('g', { class: 'bm-node', style: 'opacity:0' }, layerNodes)
+      const inner = el('g', { transform: `translate(${n.x} ${n.y})` }, g)
+      inner.innerHTML = n.svg ?? ''
+      if (n.name) {
+        const lx = n.labelX ?? -40, ly = n.labelY ?? 52
+        inner.insertAdjacentHTML('beforeend',
+          `<text class="node-name" x="${lx}" y="${ly}">${n.name}</text>` +
+          (n.ip ? `<text class="node-ip" x="${lx}" y="${ly + 18}">${n.ip}</text>` : ''))
+      }
+      nodeEls[id] = g
+    }
+
+    // 車線: a>b と b>a を法線方向に 5.5px ずらして平行に置く
+    const lanes = {}, laneEls = {}, laneUse = {}
+    for (const [a, b] of links) {
+      const A = nodes[a], B = nodes[b]
+      const d = Math.hypot(B.x - A.x, B.y - A.y), ox = -(B.y - A.y) / d * T.laneOffset, oy = (B.x - A.x) / d * T.laneOffset
+      lanes[`${a}>${b}`] = [A.x + ox, A.y + oy, B.x + ox, B.y + oy]
+      lanes[`${b}>${a}`] = [B.x - ox, B.y - oy, A.x - ox, A.y - oy]
+    }
+    for (const [k, seg] of Object.entries(lanes)) {
+      laneEls[k] = el('path', { class: 'lane', d: `M${seg[0]},${seg[1]} L${seg[0]},${seg[1]}`, 'marker-end': 'url(#bm-head-idle)', style: 'visibility:hidden' }, layerLanes)
+    }
+    const shown = new Set()
+
+    function setLane(k, p) {
+      const seg = lanes[k], e = lerp(seg, p)
+      laneEls[k].setAttribute('d', `M${seg[0]},${seg[1]} L${e.x.toFixed(1)},${e.y.toFixed(1)}`)
+      laneEls[k].style.visibility = p > .01 ? '' : 'hidden'
+    }
+    function paintLane(k, color) {
+      const l = laneEls[k]
+      l.classList.toggle('is-active', !!color)
+      l.style.stroke = color ? COLORS[color] : ''
+      l.setAttribute('marker-end', `url(#bm-head-${color || 'idle'})`)
+    }
+    const useLane = (k, color) => { laneUse[k] = (laneUse[k] ?? 0) + 1; paintLane(k, color) }
+    const freeLane = k => { laneUse[k] = Math.max(0, (laneUse[k] ?? 0) - 1); if (!laneUse[k]) paintLane(k) }
+
+    // 到着点に広がる輪
+    async function ring(id, color = 'navy', run) {
+      const n = nodes[id]
+      const c = el('circle', { cx: n.x, cy: n.y, fill: 'none', stroke: COLORS[color], 'stroke-width': 2 }, layerFx)
+      await tween(T.ring, run, p => { c.setAttribute('r', T.ringFrom + p * T.ringGrow); c.setAttribute('opacity', .6 * (1 - p)) })
+      c.remove()
+    }
+    // パケットが通過した機器が小さく跳ねる
+    function bump(id, run) {
+      const g = nodeEls[id]
+      tween(T.bump, run, p => p < 1 ? g.setAttribute('transform', `translate(0 ${(-T.bumpHeight * Math.sin(Math.PI * p)).toFixed(2)})`) : g.removeAttribute('transform'))
+    }
+
+    async function enter(id, run, delay = 0) {
+      const g = nodeEls[id]
+      shown.add(id); g.style.opacity = 0
+      if (delay) await wait(delay, run)
+      await tween(T.nodeEnter, run, p => {
+        g.setAttribute('transform', `translate(0 ${(-T.nodeEnterDrop * (1 - ease.back(p))).toFixed(2)})`)
+        g.style.opacity = Math.min(1, p * 2.4)
+      })
+      if (!run.cancelled) { g.removeAttribute('transform'); ring(id, 'navy', run) }
+    }
+    async function exit(id, run, delay = 0) {
+      const g = nodeEls[id]
+      shown.delete(id)
+      if (delay) await wait(delay, run)
+      await tween(T.nodeExit, run, p => { g.setAttribute('transform', `translate(0 ${(-T.nodeExitRise * ease.in(p)).toFixed(2)})`); g.style.opacity = 1 - p })
+      if (!run.cancelled) { g.removeAttribute('transform'); g.style.opacity = 0 }
+    }
+    // 両端が見えている車線だけ伸ばし、片方が消えたら縮める
+    function syncLanes(run, delay = 0) {
+      return Promise.all(Object.keys(lanes).map(async k => {
+        const [a, b] = k.split('>'), on = shown.has(a) && shown.has(b), was = laneEls[k].dataset.on === '1'
+        if (on === was) return
+        laneEls[k].dataset.on = on ? '1' : '0'
+        if (on && delay) await wait(delay, run)
+        await tween(on ? T.laneGrow : T.laneShrink, run, p => setLane(k, on ? ease.out(p) : 1 - ease.in(p)))
+      }))
+    }
+
+    // カメラ: 見せたい機器が収まるよう viewBox を補間する
+    let view = (svg.getAttribute('viewBox') || '0 0 800 460').split(/\s+/).map(Number)
+    function frameOf(ids) {
+      const ps = ids.map(i => nodes[i])
+      const x0 = Math.min(...ps.map(p => p.x)) - padding * 2, x1 = Math.max(...ps.map(p => p.x)) + padding * 2
+      const y0 = Math.min(...ps.map(p => p.y)) - padding * 2, y1 = Math.max(...ps.map(p => p.y)) + padding * 2
+      const r = svg.clientWidth / svg.clientHeight || 16 / 9
+      let w = Math.max(x1 - x0, 420), h = Math.max(y1 - y0, 240)
+      w / h > r ? (h = w / r) : (w = h * r)
+      return [(x0 + x1) / 2 - w / 2, (y0 + y1) / 2 - h / 2, w, h]
+    }
+    async function focus(ids, run) {
+      const from = view, to = frameOf(ids)
+      await tween(T.camera, run, p => {
+        const k = ease.inOut(p)
+        view = from.map((v, i) => v + (to[i] - v) * k)
+        svg.setAttribute('viewBox', view.map(v => v.toFixed(2)).join(' '))
+      })
+    }
+
+    // 機器を順に出す → 車線を伸ばす（本家と同じく 110ms ずつずらす）
+    async function show(ids, run, { camera = true } = {}) {
+      const fresh = ids.filter(i => !shown.has(i))
+      const cam = camera ? focus([...new Set([...shown, ...ids])], run) : null
+      fresh.forEach((id, i) => enter(id, run, 150 + i * T.nodeStagger))
+      await syncLanes(run, fresh.length ? 500 + fresh.length * T.nodeStagger : 0)
+      await cam
+    }
+    async function hide(ids, run) {
+      ids.forEach((id, i) => exit(id, run, i * 70))
+      await syncLanes(run)
+    }
+
+    // パケット: 光輪＋点＋3 つの残像＋上に乗るタグ
+    function makePacket(color, label, fields = [], locked = false) {
+      const c = COLORS[color]
+      const trail = T.trail.map((_, i) => el('circle', { r: 3.6 - i, fill: c, opacity: .45 - i * .12 }, layerPackets))
+      const g = el('g', { class: 'packet' }, layerPackets)
+      el('circle', { r: 13, fill: c, opacity: .18 }, g)
+      el('circle', { r: 6, fill: c, stroke: 'var(--panel)', 'stroke-width': 2 }, g)
+      const tag = el('g', { transform: 'translate(0 -16)' }, g)
+      const lh = 15, bodyH = fields.length ? fields.length * lh + 9 : 0
+      const head = el('text', { class: 'packet-label', 'text-anchor': 'middle', 'dominant-baseline': 'central', y: -bodyH - 10.5 }, tag)
+      head.textContent = label
+      const texts = fields.map((f, i) => { const t = el('text', { class: 'packet-field', 'dominant-baseline': 'hanging', y: -bodyH + 6 + i * lh }, tag); t.textContent = f; return t })
+      const w = Math.max(head.getComputedTextLength() + 16 + (locked ? 14 : 0), ...texts.map(t => t.getComputedTextLength() + 16), 60)
+      texts.forEach(t => t.setAttribute('x', -w / 2 + 8))
+      tag.insertBefore(el('rect', { x: -w / 2, y: -bodyH - 22, width: w, height: 22, rx: 3, fill: c }), head)
+      if (bodyH) tag.insertBefore(el('rect', { x: -w / 2, y: -bodyH - 4, width: w, height: bodyH + 4, rx: 3, class: 'packet-body', style: `stroke:${c}` }), tag.firstChild)
+      if (locked) {
+        const lx = -head.getComputedTextLength() / 2 - 4, ly = -bodyH - 10
+        el('path', { class: 'packet-lock', d: `M${lx - 6},${ly} v-2.4 a3,3 0 0 1 6,0 v2.4 M${lx - 7.5},${ly} h9 v6.5 h-9 z` }, tag)
+        head.setAttribute('x', 7)
+      }
+      if (color === 'amber') tag.classList.add('amber')
+      return { g, trail }
+    }
+    const place = (g, p, s = 1) => g.setAttribute('transform', `translate(${p.x.toFixed(1)} ${p.y.toFixed(1)}) scale(${s.toFixed(3)})`)
+
+    // route: ['client', 'router', 'internet']  lost: 落とす機器の手前のホップ番号（0 始まり）
+    async function send({ route, color = 'blue', label, fields, locked, lost = null, quick = false }, run) {
+      const hops = route.slice(1).map((b, i) => `${route[i]}>${b}`)
+      const used = lost === null ? hops : hops.slice(0, lost + 1)
+      used.forEach(k => useLane(k, color))
+      const pk = makePacket(color, label, fields, locked)
+      const speed = quick ? T.packetSpeed * 2.4 : T.packetSpeed
+      let at = lerp(lanes[hops[0]], 0)
+      await tween(quick ? 140 : T.packetPop, run, p => place(pk.g, at, ease.back(p)))
+      for (const [i, k] of hops.entries()) {
+        if (run.cancelled) return
+        const seg = lanes[k], part = i === lost ? .55 : 1
+        await tween(len(seg) * part / speed, run, p => {
+          at = lerp(seg, p * part); place(pk.g, at)
+          pk.trail.forEach((d, j) => { const q = lerp(seg, Math.max(0, p * part - T.trail[j] / len(seg))); d.setAttribute('cx', q.x); d.setAttribute('cy', q.y) })
+        })
+        if (run.cancelled) return
+        if (i === lost) return drop(pk, at, used, run)
+        bump(k.split('>')[1], run)
+        if (i < hops.length - 1) await wait(quick ? 40 : T.hopPause, run)
+      }
+      ring(route.at(-1), color, run)
+      await tween(T.packetFade, run, p => { place(pk.g, at, 1 - ease.in(p)); pk.trail.forEach(d => d.setAttribute('opacity', .3 * (1 - p))) })
+      pk.g.remove(); pk.trail.forEach(d => d.remove()); used.forEach(freeLane)
+      await wait(150, run)
+    }
+    // 途中で失われるパケット: 沈みながら消え、×印が出る
+    async function drop(pk, at, used, run) {
+      const x = el('path', { class: 'drop-cross', d: 'M-6,-6 L6,6 M6,-6 L-6,6', transform: `translate(${at.x} ${at.y}) scale(0)` }, layerFx)
+      await tween(T.lostDrop, run, p => {
+        place(pk.g, { x: at.x, y: at.y + 26 * ease.in(p) }, 1 - .4 * p)
+        pk.g.style.opacity = 1 - p
+        pk.trail.forEach(d => d.setAttribute('opacity', .3 * (1 - p)))
+        x.setAttribute('transform', `translate(${at.x} ${at.y}) scale(${ease.back(Math.min(1, p * 2)).toFixed(3)})`)
+      })
+      pk.g.remove(); pk.trail.forEach(d => d.remove()); used.forEach(freeLane)
+      await wait(500, run)
+      await tween(250, run, p => x.style.opacity = 1 - p)
+      x.remove()
+    }
+    // 複数パケットを 480ms おきに流す
+    async function burst(packets, run, gap = T.packetGap) {
+      const all = []
+      for (const [i, p] of packets.entries()) { if (run.cancelled) return; all.push(send(p, run)); if (i < packets.length - 1) await wait(gap, run) }
+      await Promise.all(all)
+    }
+    // 吹き出しの注記: ポンと出て 1.5 秒置いて縮む
+    async function note(id, text, run, tone = 'navy') {
+      const n = nodes[id]
+      const outer = el('g', { transform: `translate(${n.x} ${n.y - 58})` }, layerFx)
+      const g = el('g', { class: `note ${tone}`, transform: 'scale(0)' }, outer)
+      const t = el('text', { class: 'note-text', 'dominant-baseline': 'central' }, g)
+      t.textContent = text
+      const w = t.getComputedTextLength() + 30, x = -w / 2, y = -38
+      t.setAttribute('x', x + 23); t.setAttribute('y', y + 13)
+      g.insertBefore(el('circle', { class: 'note-dot', cx: x + 13, cy: y + 13, r: 3.5 }), t)
+      g.insertBefore(el('path', { class: 'note-box', d: `M${x},${y} h${w} v26 h${-w / 2 + 7} l-7,8 l-7,-8 h${-w / 2 + 7} z` }), g.firstChild)
+      bump(id, run)
+      await tween(T.notePop, run, p => g.setAttribute('transform', `scale(${ease.back(p).toFixed(3)})`))
+      await wait(T.noteHold, run)
+      await tween(T.noteOut, run, p => { g.setAttribute('transform', `scale(${(1 - ease.in(p) * .3).toFixed(3)})`); g.style.opacity = 1 - p })
+      outer.remove()
+    }
+    // 巻き戻し: 全部消して初期状態へ
+    function clear() {
+      for (const n of [...layerPackets.children, ...layerFx.children]) n.remove()
+      for (const k of Object.keys(laneEls)) { laneUse[k] = 0; paintLane(k); setLane(k, 0); laneEls[k].dataset.on = '0' }
+      for (const g of Object.values(nodeEls)) { g.style.opacity = 0; g.removeAttribute('transform') }
+      shown.clear()
+    }
+
+    // アニメーションなしで置く（読み込み直後の初期状態用）
+    function set(ids) {
+      ids.forEach(id => { shown.add(id); nodeEls[id].style.opacity = 1; nodeEls[id].removeAttribute('transform') })
+      for (const k of Object.keys(lanes)) { const [a, b] = k.split('>'), on = shown.has(a) && shown.has(b); laneEls[k].dataset.on = on ? '1' : '0'; setLane(k, on ? 1 : 0) }
+    }
+    function frame(ids) { view = frameOf(ids); svg.setAttribute('viewBox', view.map(v => v.toFixed(2)).join(' ')) }
+
+    return { show, hide, send, burst, note, ring, bump, focus, clear, set, frame, nodes: nodeEls }
+  }
+
+  // ---------- 台本の再生 ----------
+  // steps: [{ run: async (stage, run) => {…} }, …]
+  // 再生 / 一時停止 / 1 ステップ / リセット / 速度 を持つ
+  function createPlayer(steps, { onStep = () => {}, onState = () => {}, reset = () => {} } = {}) {
+    let i = 0, run = token(), playing = false, busy = false
+    const state = () => onState({ index: i, playing, done: i >= steps.length })
+    async function playOne() {
+      if (i >= steps.length) return false
+      busy = true; onStep(i, 'active')
+      const mine = run
+      await steps[i].run(mine)
+      busy = false
+      if (mine.cancelled) return false
+      onStep(i, 'done'); i++; state()
+      return true
+    }
+    return {
+      async play() {
+        if (clock.paused && busy) { clock.paused = false; playing = true; return state() }
+        playing = true; state()
+        while (playing && await playOne()) await wait(320, run)
+        playing = false; state()
+      },
+      pause() { clock.paused = true; playing = false; state() },
+      async step() { if (busy) return; clock.paused = false; playing = false; await playOne() },
+      reset() { run.cancelled = true; run = token(); i = 0; playing = false; busy = false; clock.paused = false; reset(); state() },
+      speed(v) { clock.speed = v },
+    }
+  }
+
+  // ---------- 文書に差し込む図 ----------
+  // <div class="figure bp-ui anno-ui" id="fig1"></div> に対して呼ぶ。
+  // opts: { nodes, links, initial: ['client'], legend: [['blue', 'DNS'], …],
+  //         steps: [{ title: '名前解決', run: async (stage, r) => {…} }, …] }
+  // 自動再生はしない（annotate が読み込み時に本文の文字を数えるので、初期状態を毎回同じにする）
+  function createFigure(root, { nodes, links, initial = [], legend = [], steps, aspect }) {
+    root.innerHTML = `<div class="canvas"${aspect ? ` style="aspect-ratio:${aspect}"` : ''}><svg viewBox="0 0 900 506" preserveAspectRatio="xMidYMid meet">${DEFS}</svg></div>
+      <div class="fig-bar"><span class="fig-now"></span>
+        <span class="legend">${legend.map(([c, t]) => `<span class="legend-item"><i class="legend-dot" style="background:${COLORS[c] ?? c}"></i>${t}</span>`).join('')}</span>
+        <button class="btn speed" data-a="speed">1×</button><button class="btn primary" data-a="play">▶ 再生</button>
+        <button class="btn" data-a="step">ステップ</button><button class="btn icon" data-a="reset" title="リセット">↺</button></div>`
+    const svg = root.querySelector('svg'), now = root.querySelector('.fig-now'), play = root.querySelector('[data-a=play]')
+    const stage = createStage(svg, { nodes, links })
+    const all = Object.keys(nodes)
+    const home = () => { stage.set(initial); stage.frame(all) }
+    home()
+    const idle = `${steps.length} ステップ・再生で始まる`
+    now.textContent = idle
+    let done = false
+    const player = createPlayer(steps.map(s => ({ run: r => s.run(stage, r) })), {
+      onStep(i, st) { if (st === 'active') swapText(now, `${i + 1}/${steps.length}・${steps[i].title}`); if (st === 'done' && i === steps.length - 1) swapText(now, '完了') },
+      onState(s) { done = s.done; play.textContent = s.playing ? '❚❚ 一時停止' : s.done ? '↻ もう一度' : '▶ 再生' },
+      reset() { stage.clear(); home(); swapText(now, idle, -1) },
+    })
+    const speeds = [1, 2, .5]; let si = 0
+    root.querySelector('[data-a=speed]').onclick = e => { si = (si + 1) % 3; player.speed(speeds[si]); e.currentTarget.textContent = `${speeds[si]}×` }
+    play.onclick = () => { if (done) { player.reset(); return player.play() } play.textContent.includes('一時停止') ? player.pause() : player.play() }
+    root.querySelector('[data-a=step]').onclick = () => { if (done) player.reset(); player.step() }
+    root.querySelector('[data-a=reset]').onclick = () => player.reset()
+    return { stage, player }
+  }
+
+  // ---------- 画面部品の小さな動き ----------
+  // テキストの差し替え: 古い文字が上へ抜け、新しい文字が下から入る（out 120ms / in 240ms / 10px）
+  function swapText(node, text, dir = 1) {
+    if (node.textContent === text) return
+    if (reduced.matches) { node.textContent = text; return }
+    node.getAnimations().forEach(a => a.cancel())
+    const out = node.animate([{ transform: 'none', opacity: 1 }, { transform: `translateY(${-10 * dir}px)`, opacity: 0 }], { duration: 120, easing: 'cubic-bezier(.5,0,.75,0)', fill: 'forwards' })
+    out.onfinish = () => {
+      node.textContent = text; out.cancel()
+      node.animate([{ transform: `translateY(${10 * dir}px)`, opacity: 0 }, { transform: 'none', opacity: 1 }], { duration: 240, easing: 'cubic-bezier(.16,1,.3,1)' })
+    }
+  }
+  // 下線やマーカーを選択中の要素へ滑らせる（タブ .42s / 段階チップ .55s）
+  function slideMarker(marker, target) {
+    marker.style.left = `${target.offsetLeft}px`
+    marker.style.width = `${target.offsetWidth}px`
+  }
+  // テーマ切替: 押したボタンから円が広がって新しいテーマに塗り替わる（650ms）
+  function switchTheme(theme, fromEl) {
+    const apply = () => { document.documentElement.dataset.theme = theme }
+    if (!document.startViewTransition || reduced.matches) return apply()
+    const r = fromEl.getBoundingClientRect(), x = r.left + r.width / 2, y = r.top + r.height / 2
+    const end = Math.hypot(Math.max(x, innerWidth - x), Math.max(y, innerHeight - y))
+    document.startViewTransition(apply).ready.then(() =>
+      document.documentElement.animate({ clipPath: [`circle(0px at ${x}px ${y}px)`, `circle(${end}px at ${x}px ${y}px)`] },
+        { duration: 650, easing: 'cubic-bezier(.16,1,.3,1)', pseudoElement: '::view-transition-new(root)' }))
+  }
+  // 表の行を 1 行ずつ出す（下から 10px、360ms）
+  function revealRow(tr, delay = 0) {
+    tr.hidden = false
+    if (reduced.matches) return
+    tr.animate([{ opacity: 0, transform: 'translateY(10px)' }, { opacity: 1, transform: 'none' }], { duration: 360, delay, easing: 'cubic-bezier(.16,1,.3,1)', fill: 'backwards' })
+  }
+
+  // ---------- 機器の絵（原点が車線の接続点。createStage の nodes[].svg に渡す） ----------
+  // 使う側の <svg><defs> に #face-top と #shadow-fade のグラデーションが要る（テンプレートに入っている）
+  const C30 = Math.cos(Math.PI / 6), S30 = Math.sin(Math.PI / 6)
+  const pts = a => a.map(p => p.map(v => v.toFixed(1)).join(',')).join(' ')
+  const shapes = {
+    // 直方体。w=右下方向, d=左下方向, h=高さ。サーバ、ルーター、PC、サービス一般に
+    box(w = 66, d = 66, h = 30) {
+      const P = (x, y, z = 0) => [((x - w / 2) - (y - d / 2)) * C30, ((x - w / 2) + (y - d / 2)) * S30 - z]
+      return `<polygon points="${pts([P(w,0,0), P(w+30,0,0), P(w+30,d,0), P(w,d,0)])}" fill="url(#shadow-fade)"/>
+        <polygon class="iso-face-left iso-stroke" points="${pts([P(0,d,h), P(w,d,h), P(w,d,0), P(0,d,0)])}"/>
+        <polygon class="iso-face-right iso-stroke" points="${pts([P(w,0,h), P(w,d,h), P(w,d,0), P(w,0,0)])}"/>
+        <polygon class="iso-face-top iso-stroke" points="${pts([P(0,0,h), P(w,0,h), P(w,d,h), P(0,d,h)])}"/>`
+    },
+    // 円柱。データベース、キュー、ストレージに
+    cylinder(r = 30, h = 46) {
+      const ry = r * S30 * 1.15
+      return `<ellipse cx="18" cy="${ry + 4}" rx="${r + 14}" ry="${ry + 6}" fill="url(#shadow-fade)"/>
+        <path class="iso-face-left iso-stroke" d="M${-r},${-h + ry} V${ry} A${r},${ry} 0 0 0 ${r},${ry} V${-h + ry}"/>
+        <path d="M${-r},${-h / 2 + ry} A${r},${ry} 0 0 0 ${r},${-h / 2 + ry}" fill="none" class="iso-stroke" stroke-width="1.3"/>
+        <ellipse class="iso-face-top iso-stroke" cx="0" cy="${-h + ry}" rx="${r}" ry="${ry}"/>`
+    },
+    // 雲。インターネット、外部サービスに
+    cloud() {
+      return `<ellipse cx="0" cy="6" rx="62" ry="30" class="iso-face-left iso-stroke"/>
+        <circle cx="-26" cy="-8" r="26" class="iso-face-left iso-stroke"/><circle cx="14" cy="-18" r="32" class="iso-face-left iso-stroke"/>
+        <ellipse cx="0" cy="8" rx="58" ry="26" class="iso-face-left"/>
+        <circle cx="0" cy="0" r="13" fill="none" class="iso-stroke" stroke-width="1.6"/>
+        <path d="M-13 0 H13 M0 -13 C-7 -6 -7 6 0 13 M0 -13 C7 -6 7 6 0 13" fill="none" class="iso-stroke" stroke-width="1.4"/>`
+    },
+  }
+  // createStage に要る <defs>（グリッド、面のグラデーション、接地影）
+  const DEFS = `<defs>
+    <pattern id="iso-grid" width="62.354" height="36" patternUnits="userSpaceOnUse"><path d="M0,0 L62.354,36 M62.354,0 L0,36" stroke="var(--grid)" stroke-width="1"/></pattern>
+    <linearGradient id="face-top" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="var(--face-top-1)"/><stop offset="1" stop-color="var(--face-top-2)"/></linearGradient>
+    <linearGradient id="shadow-fade" x1="0" y1=".25" x2="1" y2=".75"><stop offset="0" stop-color="var(--shadow)" stop-opacity=".3"/><stop offset="1" stop-color="var(--shadow)" stop-opacity="0"/></linearGradient>
+  </defs><rect x="-3000" y="-3000" width="8000" height="8000" fill="url(#iso-grid)"/>`
+
+  window.BlueprintMotion = { ease, T, COLORS, clock, token, tween, wait, createStage, createPlayer, swapText, slideMarker, switchTheme, revealRow, shapes, DEFS, createFigure }
+})()
+
+</script>
+<script>
+// ここより下はページ共通の動き。読み込み時に同期で走らせ、初期状態を毎回同じにする（annotate のため）
+(() => {
+  const M = BlueprintMotion, root = document.documentElement
+
+  // テーマ切替。選んだものを覚え、選んでいないあいだは OS の設定に追従する
+  const segBtns = [...document.querySelectorAll('#theme button')]
+  const mark = () => segBtns.forEach(b => b.classList.toggle('is-active', b.dataset.t === root.dataset.theme))
+  mark()
+  segBtns.forEach(b => b.onclick = () => { M.switchTheme(b.dataset.t, b); try { localStorage.setItem('bp-theme', b.dataset.t) } catch {} ; setTimeout(mark) })
+  matchMedia('(prefers-color-scheme: dark)').addEventListener('change', e => { try { if (localStorage.getItem('bp-theme')) return } catch {} root.dataset.theme = e.matches ? 'dark' : 'light'; mark() })
+
+  const NAV = {"prev": {"href": "../ch4-cpp/", "label": "Chapter 4 C++"}, "next": {"href": "../ch6-v8-reading/", "label": "Chapter 6 コードリーディング"}}
+  // ---------- 命令を1つずつ進める図 ----------
+  // spec: { code: [{a:'0x1000', t:'mov edi, 1'} | {label:'add:'}], cells: ['0x0FF8', …]（上が低位）, ptrs: ['rsp','rbp'],
+  //         init: { regs: {…}, mem: {番地: '値|説明'}, note }, steps: [{ title, line, regs, mem, note, pre, fly }] }
+  // 各ステップは前の状態からの差分。全状態を先に計算しておくので「戻る」ができる
+  const machines = []
+  const reduced = matchMedia('(prefers-reduced-motion: reduce)')
+  const sleep = ms => new Promise(r => setTimeout(r, ms))
+  const esc = t => String(t).replace(/&/g, '&amp;').replace(/</g, '&lt;')
+  function machine(el, spec) {
+    const CH = 34, ptrs = spec.ptrs || ['rsp'], cells = spec.cells || []
+    const states = [{ regs: { ...spec.init.regs }, mem: { ...spec.init.mem }, line: -1, title: '', note: spec.init.note || '', ch: [] }]
+    for (const s of spec.steps) {
+      const p = states[states.length - 1]
+      states.push({ regs: { ...p.regs, ...s.regs }, mem: { ...p.mem, ...s.mem }, line: s.line, title: s.title, note: s.note || '', pre: s.pre, fly: s.fly,
+        ch: [...Object.keys(s.regs || {}).map(k => 'reg:' + k), ...Object.keys(s.mem || {}).map(k => 'mem:' + k)] })
+    }
+    const last = states.length - 1
+    const hasAddr = spec.code.some(c => c.a)
+    el.innerHTML = `<div class="mc-body${cells.length ? '' : ' no-stack'}">
+        <div><div class="mc-h">命令</div><div class="mc-code${hasAddr ? '' : ' no-addr'}">${spec.code.map((c, i) => c.label
+          ? `<div class="mc-label">${esc(c.label)}</div>`
+          : `<div class="mc-line" data-k="code:${i}" data-i="${i}" data-addr="${c.a || ''}"><span class="m">▶</span><span class="a">${c.a || ''}</span><span>${esc(c.t)}</span></div>`).join('')}</div></div>
+        <div><div class="mc-h">レジスタ</div>${Object.keys(states[0].regs).map(r => `<div class="mc-reg" data-k="reg:${r}" data-p="${r}"><b>${r}</b><span></span></div>`).join('')}</div>
+        ${cells.length ? `<div><div class="mc-h">${spec.stackTitle || 'スタック'}<small>上が低位アドレス</small></div>
+          <div class="mc-stack">${cells.map(a => `<div class="mc-cell" data-k="mem:${a}"><span class="a">${a}</span><span class="v"></span></div>`).join('')}
+            ${ptrs.map((p, j) => `<div class="mc-ptr" data-p="${p}" style="--slot:${j}">${p}</div>`).join('')}</div></div>` : ''}
+      </div>
+      <div class="mc-note"></div>
+      <div class="fig-bar"><span class="fig-now"></span>
+        <button class="btn icon" data-b="reset" title="最初に戻す">↺</button><button class="btn" data-b="back">◀ 戻る</button>
+        <button class="btn primary" data-b="next">次へ ▶</button><button class="btn" data-b="play">自動再生</button></div>`
+    const $ = s => el.querySelector(s), $$ = s => [...el.querySelectorAll(s)]
+    const byKey = k => el.querySelector(`[data-k="${k}"]`)
+    const now = $('.fig-now'), note = $('.mc-note'), B = Object.fromEntries($$('[data-b]').map(b => [b.dataset.b, b]))
+
+    function draw(st, n, flash) {
+      $$('.mc-line').forEach(l => {
+        l.classList.toggle('is-run', +l.dataset.i === st.line)
+        l.classList.toggle('is-next', !!l.dataset.addr && l.dataset.addr === st.regs.rip)
+      })
+      $$('.mc-reg').forEach(r => { r.lastElementChild.textContent = st.regs[r.dataset.p] })
+      const sp = cells.indexOf(st.regs.rsp)
+      $$('.mc-cell').forEach((c, i) => {
+        c.classList.toggle('is-used', sp >= 0 && i >= sp)
+        const [v, d] = (st.mem[cells[i]] || '').split('|')
+        c.lastElementChild.innerHTML = esc(v) + (d ? `<small>${esc(d)}</small>` : '')
+      })
+      $$('.mc-ptr').forEach(p => {
+        const i = cells.indexOf(st.regs[p.dataset.p])
+        if (i >= 0) p.style.top = i * CH + 'px'
+        p.style.opacity = i >= 0 ? 1 : 0
+      })
+      if (flash) for (const k of st.ch) { const t = byKey(k); if (!t) continue; t.classList.remove('is-flash'); void t.offsetWidth; t.classList.add('is-flash') }
+      now.textContent = n ? `${n}/${last}・${st.title}` : `${last}ステップ・「次へ」で1命令ずつ進む`
+      note.textContent = st.note
+    }
+    // 値の札が from から to へ飛ぶ
+    async function flyChip([from, to, label]) {
+      const a = byKey(from), b = byKey(to)
+      if (!a || !b || reduced.matches) return
+      const R = el.getBoundingClientRect(), ra = a.getBoundingClientRect(), rb = b.getBoundingClientRect()
+      if (!ra.width || !rb.width) return
+      const chip = document.createElement('div')
+      chip.className = 'mc-chip'; chip.textContent = label; el.append(chip)
+      const at = r => `translate(${(r.left + r.width / 2 - R.left).toFixed(1)}px, ${(r.top + r.height / 2 - R.top).toFixed(1)}px) translate(-50%, -50%)`
+      try { await chip.animate([{ transform: at(ra) }, { transform: at(ra), offset: .22 }, { transform: at(rb) }], { duration: 950, easing: 'cubic-bezier(.45,0,.2,1)', fill: 'forwards' }).finished } catch {}
+      chip.remove()
+    }
+
+    let i = 0, busy = false, playing = false, gen = 0
+    function ui() {
+      B.back.disabled = B.reset.disabled = i === 0
+      B.next.disabled = i === last
+      B.play.textContent = playing ? '❚❚ 停止' : i === last ? '↻ もう一度' : '自動再生'
+    }
+    async function next() {
+      if (busy || i >= last) return false
+      busy = true
+      const g = gen, st = states[i + 1]
+      if (st.pre) {   // 先に動くレジスタ（pushのrspなど）だけを反映してから、値を飛ばす
+        draw({ ...states[i], regs: { ...states[i].regs, ...st.pre }, line: st.line, title: st.title, note: st.note, ch: Object.keys(st.pre).map(k => 'reg:' + k) }, i + 1, true)
+        if (!reduced.matches) await sleep(650)
+      }
+      if (g === gen && st.fly) await flyChip(st.fly)
+      busy = false
+      if (g !== gen) return false
+      i++; draw(st, i, true); ui()
+      return true
+    }
+    function go(to) { gen++; busy = false; playing = false; el.querySelector('.mc-chip')?.remove(); i = to; draw(states[i], i, false); ui() }
+    B.next.onclick = () => { playing = false; next() }
+    B.back.onclick = () => go(Math.max(0, i - 1))
+    B.reset.onclick = () => go(0)
+    B.play.onclick = async () => {
+      if (playing) { playing = false; return ui() }
+      if (i === last) go(0)
+      playing = true; ui()
+      const g = gen
+      while (playing && g === gen && await next()) { if (i < last) await sleep(1300) }
+      if (g === gen) { playing = false; ui() }
+    }
+    draw(states[0], 0, false); ui()
+    machines.push({ stop() { if (playing || busy) go(i) } })
+  }
+
+  const fig = (id, spec) => { const e = document.getElementById(id); if (e) machine(e, spec) }
+
+
+  // ---------- リングバッファの図 ----------
+  // <div class="figure bp-ui anno-ui rb" id="…"> に対して呼ぶ。init: { cap, start, items: ['A','B',…] }
+  function ring(el, init) {
+    let st
+    const label = n => String.fromCharCode(65 + n % 26)
+    function reset() {
+      st = { cap: init.cap, start: init.start, size: init.items.length, buf: Array(init.cap).fill(null), live: new Set(), n: init.items.length,
+        log: '「追加」で末尾に入れ、「先頭を取り出す」で実行順の先頭を取り出す。' }
+      init.items.forEach((v, i) => { const k = (init.start + i) % init.cap; st.buf[k] = v; st.live.add(k) })
+    }
+    function draw() {
+      const tail = (st.start + st.size) % st.cap, full = st.size === st.cap
+      el.innerHTML = `<div class="rb-body">
+          <div class="rb-slots">${st.buf.map((v, i) => `<div class="rb-slot${st.live.has(i) ? ' is-used' : ''}">
+            <span class="i">${i}</span><span class="v">${v ?? ''}</span>
+            <span class="m">${i === st.start && st.size ? 'start' : ''}${!full && i === tail ? (i === st.start && st.size ? ' / ' : '') + '次に入る' : ''}</span></div>`).join('')}</div>
+          <div class="rb-vars"><span>capacity = <b>${st.cap}</b></span><span>start = <b>${st.start}</b></span><span>size = <b>${st.size}</b></span>
+            <span>次に入る位置 = (start + size) % capacity = <b>${full ? '（満杯）' : `(${st.start} + ${st.size}) % ${st.cap} = ${tail}`}</b></span></div>
+        </div>
+        <div class="mc-note">${st.log}</div>
+        <div class="fig-bar"><span class="fig-now">実行順: ${Array.from({ length: st.size }, (_, i) => st.buf[(st.start + i) % st.cap]).join(' → ') || '（空）'}</span>
+          <button class="btn icon" data-b="reset" title="最初に戻す">↺</button><button class="btn" data-b="deq"${st.size ? '' : ' disabled'}>先頭を取り出す</button>
+          <button class="btn primary" data-b="enq"${full ? ' disabled' : ''}>追加</button></div>`
+      el.querySelector('[data-b=reset]').onclick = () => { reset(); draw() }
+      el.querySelector('[data-b=enq]').onclick = () => {
+        const k = (st.start + st.size) % st.cap, v = label(st.n++)
+        st.log = `${v}をindex (${st.start} + ${st.size}) % ${st.cap} = ${k} に入れた。`
+        st.buf[k] = v; st.live.add(k); st.size++
+        if (st.size === st.cap) st.log += ' これで満杯。次に追加するには容量を増やす必要がある。'
+        draw()
+      }
+      el.querySelector('[data-b=deq]').onclick = () => {
+        const k = st.start, v = st.buf[k]
+        st.live.delete(k); st.start = (st.start + 1) % st.cap; st.size--
+        st.log = `index ${k} の${v}を取り出し、startを${st.start}に進めた。配列の中の${v}は消していない。`
+        draw()
+      }
+    }
+    reset(); draw()
+  }
+
+  // ---------- チェックリスト ----------
+  // <input type="checkbox" data-ck="名前"> の状態をブラウザに覚えておく
+  for (const c of document.querySelectorAll('input[data-ck]')) {
+    const key = 'ck:' + location.pathname + ':' + c.dataset.ck
+    try { c.checked = localStorage.getItem(key) === '1' } catch {}
+    c.onchange = () => { try { localStorage.setItem(key, c.checked ? '1' : '0') } catch {} }
+  }
+  // Exercise 2: 最適化なしの add
+  fig('mc-o0', {
+    code: [{ label: 'add:' }, { t: 'push rbp' }, { t: 'mov rbp, rsp' }, { t: 'mov DWORD PTR -20[rbp], edi' }, { t: 'mov DWORD PTR -24[rbp], esi' },
+           { t: 'mov edx, DWORD PTR -20[rbp]' }, { t: 'mov eax, DWORD PTR -24[rbp]' }, { t: 'add eax, edx' },
+           { t: 'mov DWORD PTR -4[rbp], eax' }, { t: 'mov eax, DWORD PTR -4[rbp]' }, { t: 'pop rbp' }, { t: 'ret' }],
+    cells: ['0x7FC8', '0x7FD0', '0x7FD8', '0x7FE0', '0x7FE8', '0x7FF0', '0x7FF8'],
+    ptrs: ['rsp', 'rbp'],
+    init: { regs: { rsp: '0x7FE8', rbp: '0x7FF8', edi: '1', esi: '2', edx: '—', eax: '—' },
+      mem: { '0x7FE8': 'mainへの戻り先', '0x7FF0': 'mainのデータ', '0x7FF8': 'mainの基準' },
+      note: 'mainがadd(1, 2)をcallした直後。引数はediとesiに入っていて、先端にはmainへの戻り先がある。' },
+    steps: [
+      { title: 'push rbp', line: 1, pre: { rsp: '0x7FE0' }, regs: { rsp: '0x7FE0' }, mem: { '0x7FE0': '0x7FF8|保存したrbp' }, fly: ['reg:rbp', 'mem:0x7FE0', '0x7FF8'],
+        note: 'mainが使っていたrbpの値をスタックに退避した。' },
+      { title: 'mov rbp, rsp', line: 2, regs: { rbp: '0x7FE0' }, note: 'rbpを今のrspと同じ番地にした。以後、ローカル変数の場所はrbpからの距離で表す。' },
+      { title: 'mov DWORD PTR -20[rbp], edi', line: 3, mem: { '0x7FC8': 'a = 1|[rbp-20]' }, fly: ['reg:edi', 'mem:0x7FC8', '1'],
+        note: '引数aの値1を、rbpから20引いた番地に書いた。ここはrspより上の、破線の枠（未使用）の領域にある。' },
+      { title: 'mov DWORD PTR -24[rbp], esi', line: 4, mem: { '0x7FC8': 'a = 1, b = 2|[rbp-20]と[rbp-24]' }, fly: ['reg:esi', 'mem:0x7FC8', '2'],
+        note: '引数bの値2を、その4バイト隣に書いた。図の1マスは8バイトなので、4バイトのaとbは同じマスに入る。' },
+      { title: 'mov edx, DWORD PTR -20[rbp]', line: 5, regs: { edx: '1' }, note: 'いま書いたaを、スタックから読み直してedxに入れた。ediにまだ同じ値があるので、本来は不要な往復。' },
+      { title: 'mov eax, DWORD PTR -24[rbp]', line: 6, regs: { eax: '2' }, note: 'bも同じように、スタックから読み直してeaxに入れた。' },
+      { title: 'add eax, edx', line: 7, regs: { eax: '3' }, note: 'eaxにedxを足して3になった。これがa + b。' },
+      { title: 'mov DWORD PTR -4[rbp], eax', line: 8, mem: { '0x7FD8': 'sum = 3|[rbp-4]' }, fly: ['reg:eax', 'mem:0x7FD8', '3'],
+        note: '結果を、sumの置き場所であるrbpから4引いた番地に書いた。int sum = a + b; に当たる。' },
+      { title: 'mov eax, DWORD PTR -4[rbp]', line: 9, regs: { eax: '3' }, note: 'sumを読み直して、戻り値のレジスタeaxに入れた。return sum; に当たる。値は3のまま変わらない。' },
+      { title: 'pop rbp', line: 10, regs: { rbp: '0x7FF8', rsp: '0x7FE8' }, fly: ['mem:0x7FE0', 'reg:rbp', '0x7FF8'],
+        note: '退避しておいたmainのrbpを元に戻した。' },
+      { title: 'ret', line: 11, regs: { rsp: '0x7FF0' }, note: '先端から戻り先をpopしてmainへ戻った。戻り値の3はeaxにある。' },
+    ],
+  })
+  // ---------- タブ ----------
+  // 節ごとの section.tabp を1枚ずつ表示する。左の目次と上のタブは同じ並びで、どちらも location.hash を書き換えるだけ
+  const panels = [...document.querySelectorAll('main .tabp')]
+  const tabsEl = document.querySelector('.doc-tabs'), list = document.querySelector('.toc-list'), bar = document.querySelector('.toc-progress')
+  let visited = new Set()
+  const VKEY = 'visited:' + location.pathname
+  try { visited = new Set(JSON.parse(localStorage.getItem(VKEY) || localStorage.getItem('fc-visited') || '[]')) } catch {}
+  const tabs = [], links = []
+  panels.forEach((p, i) => {
+    const { slug, tab, name } = p.dataset
+    const b = document.createElement('button')
+    b.className = 'tab'; b.type = 'button'; b.setAttribute('role', 'tab')
+    b.innerHTML = `<b>${tab}</b>${esc(name)}`
+    b.onclick = () => { location.hash = slug }
+    tabsEl.append(b); tabs.push(b)
+    const a = document.createElement('a')
+    a.href = `#${slug}`
+    a.innerHTML = `<span class="status-dot new"></span><span class="row-text"><span class="row-name">${tab}</span><span class="row-sub">${esc(name)}</span></span>`
+    list.append(a); links.push(a)
+    bar.append(document.createElement('i'))
+    // 前後の節へのボタン
+    const foot = document.createElement('div')
+    foot.className = 'tab-foot bp-ui anno-ui'
+    const pv = panels[i - 1], nx = panels[i + 1]
+    // 章の最初と最後のタブには、前後の章へのリンクを出す（NAV はビルド時に埋め込まれる）
+    foot.innerHTML = (pv ? `<a class="btn" href="#${pv.dataset.slug}">◀ ${pv.dataset.tab} ${esc(pv.dataset.name)}</a>` : NAV.prev ? `<a class="btn" href="${NAV.prev.href}">◀ ${esc(NAV.prev.label)}</a>` : '') + '<span></span>' +
+      (nx ? '' : NAV.next ? `<a class="btn primary" href="${NAV.next.href}">${esc(NAV.next.label)} ▶</a>` : '') +
+      (nx ? `<a class="btn primary" href="#${nx.dataset.slug}">${nx.dataset.tab} ${esc(nx.dataset.name)} ▶</a>` : '')
+    p.append(foot)
+  })
+  const bars = [...bar.children], top = document.getElementById('tabs-top')
+  let current = -1
+  function activate(k, scroll) {
+    if (k === current) return
+    current = k
+    visited.add(panels[k].dataset.slug)
+    try { localStorage.setItem(VKEY, JSON.stringify([...visited])) } catch {}
+    machines.forEach(m => m.stop())
+    panels.forEach((p, i) => p.classList.toggle('is-active', i === k))
+    tabs.forEach((b, i) => { b.classList.toggle('is-active', i === k); b.setAttribute('aria-selected', i === k) })
+    links.forEach((a, i) => {
+      const st = i === k ? 'progress' : visited.has(panels[i].dataset.slug) ? 'done' : 'new'
+      a.firstElementChild.className = `status-dot ${st}`
+      a.classList.toggle('is-current', i === k)
+      bars[i].className = i === k ? 'is-current' : st === 'done' ? 'is-done' : ''
+    })
+    tabs[k].scrollIntoView({ block: 'nearest', inline: 'nearest' })
+    // タブを替えたら、その節の先頭が見える位置まで戻す
+    if (scroll && top.getBoundingClientRect().top < 0) top.scrollIntoView()
+    // annotate にピンの位置を計算し直させる
+    dispatchEvent(new Event('resize'))
+  }
+  const fromHash = () => Math.max(0, panels.findIndex(p => p.dataset.slug === location.hash.slice(1)))
+  addEventListener('hashchange', () => activate(fromHash(), true))
+  activate(fromHash(), false)
+})()
+</script>
+</body>
+</html>

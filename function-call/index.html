@@ -559,6 +559,28 @@ main { position: relative; }
 .is-flash, .mc-cell.is-flash .v { animation: mc-flash 1.1s var(--ease-out); }
 .mc-cell.is-flash { animation: none; }
 @media (prefers-reduced-motion: reduce) { .mc-ptr { transition: none; } .is-flash, .mc-cell.is-flash .v { animation: none; } }
+.mc-body.no-stack { grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr); }
+@media (max-width: 860px) { .mc-body.no-stack { grid-template-columns: minmax(0, 1fr); } }
+.doc-top .brand-text p a { color: inherit; text-underline-offset: 3px; }
+
+/* リングバッファの図 */
+.rb-body { padding: 18px 18px 12px; }
+.rb-slots { display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); gap: 6px; max-width: 640px; margin: 0 auto; }
+.rb-slot { display: grid; justify-items: center; gap: 4px; font-size: 11.5px; line-height: 1; color: var(--ink-muted); }
+.rb-slot .v { box-sizing: border-box; width: 100%; height: 40px; display: grid; place-items: center; border: 1px dashed var(--line-ctl); border-radius: var(--radius); font-size: 14px; font-weight: 500; color: var(--ink-muted); }
+.rb-slot.is-used .v { border: 1.5px solid var(--line); background: var(--selected); color: var(--ink-strong); font-weight: 800; }
+.rb-slot .m { height: 12px; font-weight: 800; color: var(--teal); white-space: nowrap; }
+.rb-vars { display: flex; flex-wrap: wrap; gap: 6px 22px; justify-content: center; margin-top: 12px; font-size: 12.5px; line-height: 1.6; color: var(--ink-sub); }
+.rb-vars b { color: var(--ink-strong); }
+.rb .fig-bar .btn { min-width: 0; padding: 0 12px; }
+.rb .fig-bar .btn.icon { padding: 0; }
+
+/* チェックリスト */
+.checks { list-style: none; padding: 0; margin: 10px 0 24px; }
+.checks li { margin: 0; border-bottom: 1px solid var(--line-row); }
+.checks label { display: flex; align-items: center; gap: 12px; padding: 8px 6px; cursor: pointer; }
+.checks label:hover { background: var(--hover); }
+.checks input { width: 16px; height: 16px; margin: 0; accent-color: var(--solid); flex: none; }
 </style>
 </head>
 <body>
@@ -571,7 +593,7 @@ main { position: relative; }
     </div>
     <div class="brand-text">
       <h1>FUNCTION <em>CALL</em></h1>
-      <p>Chapter 3｜関数呼び出しの正体</p>
+      <p><a href="../">Day 1</a>｜Chapter 3</p>
     </div>
   </div>
   <div class="seg" id="theme"><button data-t="light" title="ライト">☀</button><button data-t="dark" title="ダーク">☾</button></div>
@@ -767,7 +789,7 @@ call add        ; addへ飛ぶ</code></pre>
 <p>スタックはいちばん下、高位アドレスの側に置かれます。</p>
 </div>
 
-<div class="figure bp-ui anno-ui" style="padding:18px 16px 14px"><svg viewBox="0 0 660 420" role="img" aria-label="プロセスのメモリ配置" style="display:block;width:100%;max-width:660px;margin:0 auto"><text x="196" y="33" text-anchor="end" style="font-size:12px;font-weight:500;fill:var(--ink-sub)">低位アドレス 0x0000…</text><rect x="210" y="28" width="220" height="34" rx="2" style="fill:var(--hover);stroke:var(--line);stroke-width:1.5;"/><text x="320.0" y="49.5" text-anchor="middle" style="font-size:13px;font-weight:800;fill:var(--ink-strong)">.text</text><text x="444" y="49.5" text-anchor="start" style="font-size:12px;font-weight:500;fill:var(--ink-sub)">実行するコード</text><rect x="210" y="62" width="220" height="34" rx="2" style="fill:var(--hover);stroke:var(--line);stroke-width:1.5;"/><text x="320.0" y="83.5" text-anchor="middle" style="font-size:13px;font-weight:800;fill:var(--ink-strong)">.rodata</text><text x="444" y="83.5" text-anchor="start" style="font-size:12px;font-weight:500;fill:var(--ink-sub)">書き換えない定数</text><rect x="210" y="96" width="220" height="34" rx="2" style="fill:var(--hover);stroke:var(--line);stroke-width:1.5;"/><text x="320.0" y="117.5" text-anchor="middle" style="font-size:13px;font-weight:800;fill:var(--ink-strong)">.data</text><text x="444" y="117.5" text-anchor="start" style="font-size:12px;font-weight:500;fill:var(--ink-sub)">初期値のあるグローバル変数</text><rect x="210" y="130" width="220" height="34" rx="2" style="fill:var(--hover);stroke:var(--line);stroke-width:1.5;"/><text x="320.0" y="151.5" text-anchor="middle" style="font-size:13px;font-weight:800;fill:var(--ink-strong)">.bss</text><text x="444" y="151.5" text-anchor="start" style="font-size:12px;font-weight:500;fill:var(--ink-sub)">初期値が0のグローバル変数</text><rect x="210" y="164" width="220" height="46" rx="2" style="fill:var(--hover);stroke:var(--line);stroke-width:1.5;"/><text x="320.0" y="191.5" text-anchor="middle" style="font-size:13px;font-weight:800;fill:var(--ink-strong)">heap</text><text x="444" y="191.5" text-anchor="start" style="font-size:12px;font-weight:500;fill:var(--ink-sub)">mallocなどで確保する領域</text><rect x="210" y="210" width="220" height="44" rx="2" style="fill:none;stroke:var(--line-ctl);stroke-width:1;stroke-dasharray:5 4;"/><text x="320.0" y="236.5" text-anchor="middle" style="font-size:12px;font-weight:500;fill:var(--ink-muted)">▼ 高位へ伸びる</text><rect x="210" y="254" width="220" height="38" rx="2" style="fill:var(--hover);stroke:var(--line);stroke-width:1.5;"/><text x="320.0" y="277.5" text-anchor="middle" style="font-size:13px;font-weight:800;fill:var(--ink-strong)">mmap領域</text><text x="444" y="277.5" text-anchor="start" style="font-size:12px;font-weight:500;fill:var(--ink-sub)">共有ライブラリなど</text><rect x="210" y="292" width="220" height="44" rx="2" style="fill:none;stroke:var(--line-ctl);stroke-width:1;stroke-dasharray:5 4;"/><text x="320.0" y="318.5" text-anchor="middle" style="font-size:12px;font-weight:500;fill:var(--ink-muted)">▲ 低位へ伸びる</text><rect x="210" y="336" width="220" height="60" rx="2" style="fill:var(--selected);stroke:var(--solid);stroke-width:2;"/><text x="320.0" y="370.5" text-anchor="middle" style="font-size:14px;font-weight:800;fill:var(--ink)">stack</text><path d="M148 336 H202" style="stroke:var(--teal);stroke-width:2;fill:none"/><path d="M206 336 l-9 -5 v10 z" style="fill:var(--teal)"/><text x="142" y="340.5" text-anchor="end" style="font-size:13px;font-weight:800;fill:var(--teal)">rsp</text><text x="444" y="370.5" text-anchor="start" style="font-size:12px;font-weight:500;fill:var(--ink-sub)">ローカル変数、戻り先</text><text x="196" y="398" text-anchor="end" style="font-size:12px;font-weight:500;fill:var(--ink-sub)">高位アドレス 0x7fff…</text></svg></div>
+<div class="figure bp-ui anno-ui" style="padding:18px 16px 14px"><svg viewBox="0 0 660 420" role="img" aria-label="プロセスのメモリ配置" style="display:block;width:100%;max-width:660px;margin:0 auto"><text x="196" y="33" text-anchor="end" style="font-size:12px;font-weight:500;fill:var(--ink-sub)">低位アドレス 0x0000…</text><rect x="210" y="28" width="220" height="34" rx="2" style="fill:var(--hover);stroke:var(--line);stroke-width:1.5;"/><text x="320.0" y="49.5" text-anchor="middle" style="font-size:13px;font-weight:800;fill:var(--ink-strong)">.text</text><text x="444" y="49.5" text-anchor="start" style="font-size:12px;font-weight:500;fill:var(--ink-sub)">実行するコード</text><rect x="210" y="62" width="220" height="34" rx="2" style="fill:var(--hover);stroke:var(--line);stroke-width:1.5;"/><text x="320.0" y="83.5" text-anchor="middle" style="font-size:13px;font-weight:800;fill:var(--ink-strong)">.rodata</text><text x="444" y="83.5" text-anchor="start" style="font-size:12px;font-weight:500;fill:var(--ink-sub)">書き換えない定数</text><rect x="210" y="96" width="220" height="34" rx="2" style="fill:var(--hover);stroke:var(--line);stroke-width:1.5;"/><text x="320.0" y="117.5" text-anchor="middle" style="font-size:13px;font-weight:800;fill:var(--ink-strong)">.data</text><text x="444" y="117.5" text-anchor="start" style="font-size:12px;font-weight:500;fill:var(--ink-sub)">初期値のあるグローバル変数</text><rect x="210" y="130" width="220" height="34" rx="2" style="fill:var(--hover);stroke:var(--line);stroke-width:1.5;"/><text x="320.0" y="151.5" text-anchor="middle" style="font-size:13px;font-weight:800;fill:var(--ink-strong)">.bss</text><text x="444" y="151.5" text-anchor="start" style="font-size:12px;font-weight:500;fill:var(--ink-sub)">初期値が0のグローバル変数</text><rect x="210" y="164" width="220" height="46" rx="2" style="fill:var(--hover);stroke:var(--line);stroke-width:1.5;"/><text x="320.0" y="191.5" text-anchor="middle" style="font-size:13px;font-weight:800;fill:var(--ink-strong)">heap</text><text x="444" y="191.5" text-anchor="start" style="font-size:12px;font-weight:500;fill:var(--ink-sub)">mallocやnewで確保する領域</text><rect x="210" y="210" width="220" height="44" rx="2" style="fill:none;stroke:var(--line-ctl);stroke-width:1;stroke-dasharray:5 4;"/><text x="320.0" y="236.5" text-anchor="middle" style="font-size:12px;font-weight:500;fill:var(--ink-muted)">▼ 高位へ伸びる</text><rect x="210" y="254" width="220" height="38" rx="2" style="fill:var(--hover);stroke:var(--line);stroke-width:1.5;"/><text x="320.0" y="277.5" text-anchor="middle" style="font-size:13px;font-weight:800;fill:var(--ink-strong)">mmap領域</text><text x="444" y="277.5" text-anchor="start" style="font-size:12px;font-weight:500;fill:var(--ink-sub)">共有ライブラリなど</text><rect x="210" y="292" width="220" height="44" rx="2" style="fill:none;stroke:var(--line-ctl);stroke-width:1;stroke-dasharray:5 4;"/><text x="320.0" y="318.5" text-anchor="middle" style="font-size:12px;font-weight:500;fill:var(--ink-muted)">▲ 低位へ伸びる</text><rect x="210" y="336" width="220" height="60" rx="2" style="fill:var(--selected);stroke:var(--solid);stroke-width:2;"/><text x="320.0" y="370.5" text-anchor="middle" style="font-size:14px;font-weight:800;fill:var(--ink)">stack</text><path d="M148 336 H202" style="stroke:var(--teal);stroke-width:2;fill:none"/><path d="M206 336 l-9 -5 v10 z" style="fill:var(--teal)"/><text x="142" y="340.5" text-anchor="end" style="font-size:13px;font-weight:800;fill:var(--teal)">rsp</text><text x="444" y="370.5" text-anchor="start" style="font-size:12px;font-weight:500;fill:var(--ink-sub)">ローカル変数、戻り先</text><text x="196" y="398" text-anchor="end" style="font-size:12px;font-weight:500;fill:var(--ink-sub)">高位アドレス 0x7fff…</text></svg></div>
 <p class="fig-cap">プロセスのメモリ配置。上が低位アドレス、下が高位アドレスです。</p>
 
 <div class="para">
@@ -1254,7 +1276,7 @@ recurse();</code></pre>
 </tbody>
 </table>
 
-<div class="figure bp-ui anno-ui" style="padding:18px 16px 14px"><svg viewBox="0 0 800 178" role="img" aria-label="スタックのコピーとポインタの補正" style="display:block;width:100%;max-width:800px;margin:0 auto"><defs><marker id="go-bad" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,1 L10,5 L0,9 Z" style="fill:var(--red-line)"/></marker><marker id="go-ok" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,1 L10,5 L0,9 Z" style="fill:var(--green)"/></marker></defs><text x="199.0" y="20" text-anchor="middle" style="font-size:13px;font-weight:800;fill:var(--ink)">単純にコピーしただけ</text><text x="115.0" y="54" text-anchor="middle" style="font-size:11.5px;font-weight:500;fill:var(--ink-muted)">古いスタック（解放される）</text><text x="283.0" y="54" text-anchor="middle" style="font-size:11.5px;font-weight:500;fill:var(--ink-sub)">新しいスタック</text><text x="46" y="88.0" text-anchor="end" style="font-size:11.5px;font-weight:500;fill:var(--ink-muted)">0x1000</text><rect x="54" y="66" width="122" height="36" rx="2" style="fill:none;stroke:var(--line-ctl);stroke-width:1;stroke-dasharray:5 4;"/><text x="115.0" y="88.0" text-anchor="middle" style="font-size:12px;font-weight:500;fill:var(--ink-muted)">x = 42</text><text x="46" y="124.0" text-anchor="end" style="font-size:11.5px;font-weight:500;fill:var(--ink-muted)">0x1008</text><rect x="54" y="102" width="122" height="36" rx="2" style="fill:none;stroke:var(--line-ctl);stroke-width:1;stroke-dasharray:5 4;"/><text x="115.0" y="124.0" text-anchor="middle" style="font-size:12px;font-weight:500;fill:var(--ink-muted)">p = 0x1000</text><text x="352" y="88.0" text-anchor="start" style="font-size:11.5px;font-weight:500;fill:var(--ink-sub)">0x5000</text><rect x="222" y="66" width="122" height="36" rx="2" style="fill:var(--selected);stroke:var(--line);stroke-width:1.5;"/><text x="283.0" y="88.0" text-anchor="middle" style="font-size:12px;font-weight:700;fill:var(--ink-strong)">x = 42</text><text x="352" y="124.0" text-anchor="start" style="font-size:11.5px;font-weight:500;fill:var(--ink-sub)">0x5008</text><rect x="222" y="102" width="122" height="36" rx="2" style="fill:var(--selected);stroke:var(--line);stroke-width:1.5;"/><text x="283.0" y="124.0" text-anchor="middle" style="font-size:12px;font-weight:700;fill:var(--ink-strong)">p = 0x1000</text><path d="M220,120.0 C196,120.0 208,84.0 182,84.0" marker-end="url(#go-bad)" style="fill:none;stroke:var(--red-line);stroke-width:2"/><text x="199.0" y="162" text-anchor="middle" style="font-size:12px;font-weight:700;fill:var(--red-line)">pは古いスタックのxを指したまま</text><text x="599.0" y="20" text-anchor="middle" style="font-size:13px;font-weight:800;fill:var(--ink)">ポインタを補正したあと</text><text x="515.0" y="54" text-anchor="middle" style="font-size:11.5px;font-weight:500;fill:var(--ink-muted)">古いスタック（解放される）</text><text x="683.0" y="54" text-anchor="middle" style="font-size:11.5px;font-weight:500;fill:var(--ink-sub)">新しいスタック</text><text x="446" y="88.0" text-anchor="end" style="font-size:11.5px;font-weight:500;fill:var(--ink-muted)">0x1000</text><rect x="454" y="66" width="122" height="36" rx="2" style="fill:none;stroke:var(--line-ctl);stroke-width:1;stroke-dasharray:5 4;"/><text x="515.0" y="88.0" text-anchor="middle" style="font-size:12px;font-weight:500;fill:var(--ink-muted)">x = 42</text><text x="446" y="124.0" text-anchor="end" style="font-size:11.5px;font-weight:500;fill:var(--ink-muted)">0x1008</text><rect x="454" y="102" width="122" height="36" rx="2" style="fill:none;stroke:var(--line-ctl);stroke-width:1;stroke-dasharray:5 4;"/><text x="515.0" y="124.0" text-anchor="middle" style="font-size:12px;font-weight:500;fill:var(--ink-muted)">p = 0x1000</text><text x="752" y="88.0" text-anchor="start" style="font-size:11.5px;font-weight:500;fill:var(--ink-sub)">0x5000</text><rect x="622" y="66" width="122" height="36" rx="2" style="fill:var(--selected);stroke:var(--line);stroke-width:1.5;"/><text x="683.0" y="88.0" text-anchor="middle" style="font-size:12px;font-weight:700;fill:var(--ink-strong)">x = 42</text><text x="752" y="124.0" text-anchor="start" style="font-size:11.5px;font-weight:500;fill:var(--ink-sub)">0x5008</text><rect x="622" y="102" width="122" height="36" rx="2" style="fill:var(--selected);stroke:var(--line);stroke-width:1.5;"/><text x="683.0" y="124.0" text-anchor="middle" style="font-size:12px;font-weight:700;fill:var(--ink-strong)">p = 0x5000</text><path d="M620,120.0 C592,120.0 592,84.0 616,84.0" marker-end="url(#go-ok)" style="fill:none;stroke:var(--green);stroke-width:2"/><text x="599.0" y="162" text-anchor="middle" style="font-size:12px;font-weight:700;fill:var(--green-ink)">pは新しいスタックのxを指す</text></svg></div>
+<div class="figure bp-ui anno-ui" style="padding:18px 16px 14px"><svg viewBox="0 0 800 178" role="img" aria-label="スタックのコピーとポインタの補正" style="display:block;width:100%;max-width:800px;margin:0 auto"><defs><marker id="go-bad" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,1 L10,5 L0,9 Z" style="fill:var(--red-line)"/></marker><marker id="go-ok" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,1 L10,5 L0,9 Z" style="fill:var(--green)"/></marker><marker id="go-ink" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,1 L10,5 L0,9 Z" style="fill:var(--line)"/></marker><marker id="go-teal" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,1 L10,5 L0,9 Z" style="fill:var(--teal)"/></marker></defs><text x="199.0" y="20" text-anchor="middle" style="font-size:13px;font-weight:800;fill:var(--ink)">単純にコピーしただけ</text><text x="115.0" y="54" text-anchor="middle" style="font-size:11.5px;font-weight:500;fill:var(--ink-muted)">古いスタック（解放される）</text><text x="283.0" y="54" text-anchor="middle" style="font-size:11.5px;font-weight:500;fill:var(--ink-sub)">新しいスタック</text><text x="46" y="88.0" text-anchor="end" style="font-size:11.5px;font-weight:500;fill:var(--ink-muted)">0x1000</text><rect x="54" y="66" width="122" height="36" rx="2" style="fill:none;stroke:var(--line-ctl);stroke-width:1;stroke-dasharray:5 4;"/><text x="115.0" y="88.0" text-anchor="middle" style="font-size:12px;font-weight:500;fill:var(--ink-muted)">x = 42</text><text x="46" y="124.0" text-anchor="end" style="font-size:11.5px;font-weight:500;fill:var(--ink-muted)">0x1008</text><rect x="54" y="102" width="122" height="36" rx="2" style="fill:none;stroke:var(--line-ctl);stroke-width:1;stroke-dasharray:5 4;"/><text x="115.0" y="124.0" text-anchor="middle" style="font-size:12px;font-weight:500;fill:var(--ink-muted)">p = 0x1000</text><text x="352" y="88.0" text-anchor="start" style="font-size:11.5px;font-weight:500;fill:var(--ink-sub)">0x5000</text><rect x="222" y="66" width="122" height="36" rx="2" style="fill:var(--selected);stroke:var(--line);stroke-width:1.5;"/><text x="283.0" y="88.0" text-anchor="middle" style="font-size:12px;font-weight:700;fill:var(--ink-strong)">x = 42</text><text x="352" y="124.0" text-anchor="start" style="font-size:11.5px;font-weight:500;fill:var(--ink-sub)">0x5008</text><rect x="222" y="102" width="122" height="36" rx="2" style="fill:var(--selected);stroke:var(--line);stroke-width:1.5;"/><text x="283.0" y="124.0" text-anchor="middle" style="font-size:12px;font-weight:700;fill:var(--ink-strong)">p = 0x1000</text><path d="M220,120.0 C196,120.0 208,84.0 182,84.0" marker-end="url(#go-bad)" style="fill:none;stroke:var(--red-line);stroke-width:2;"/><text x="199.0" y="162" text-anchor="middle" style="font-size:12px;font-weight:700;fill:var(--red-line)">pは古いスタックのxを指したまま</text><text x="599.0" y="20" text-anchor="middle" style="font-size:13px;font-weight:800;fill:var(--ink)">ポインタを補正したあと</text><text x="515.0" y="54" text-anchor="middle" style="font-size:11.5px;font-weight:500;fill:var(--ink-muted)">古いスタック（解放される）</text><text x="683.0" y="54" text-anchor="middle" style="font-size:11.5px;font-weight:500;fill:var(--ink-sub)">新しいスタック</text><text x="446" y="88.0" text-anchor="end" style="font-size:11.5px;font-weight:500;fill:var(--ink-muted)">0x1000</text><rect x="454" y="66" width="122" height="36" rx="2" style="fill:none;stroke:var(--line-ctl);stroke-width:1;stroke-dasharray:5 4;"/><text x="515.0" y="88.0" text-anchor="middle" style="font-size:12px;font-weight:500;fill:var(--ink-muted)">x = 42</text><text x="446" y="124.0" text-anchor="end" style="font-size:11.5px;font-weight:500;fill:var(--ink-muted)">0x1008</text><rect x="454" y="102" width="122" height="36" rx="2" style="fill:none;stroke:var(--line-ctl);stroke-width:1;stroke-dasharray:5 4;"/><text x="515.0" y="124.0" text-anchor="middle" style="font-size:12px;font-weight:500;fill:var(--ink-muted)">p = 0x1000</text><text x="752" y="88.0" text-anchor="start" style="font-size:11.5px;font-weight:500;fill:var(--ink-sub)">0x5000</text><rect x="622" y="66" width="122" height="36" rx="2" style="fill:var(--selected);stroke:var(--line);stroke-width:1.5;"/><text x="683.0" y="88.0" text-anchor="middle" style="font-size:12px;font-weight:700;fill:var(--ink-strong)">x = 42</text><text x="752" y="124.0" text-anchor="start" style="font-size:11.5px;font-weight:500;fill:var(--ink-sub)">0x5008</text><rect x="622" y="102" width="122" height="36" rx="2" style="fill:var(--selected);stroke:var(--line);stroke-width:1.5;"/><text x="683.0" y="124.0" text-anchor="middle" style="font-size:12px;font-weight:700;fill:var(--ink-strong)">p = 0x5000</text><path d="M620,120.0 C592,120.0 592,84.0 616,84.0" marker-end="url(#go-ok)" style="fill:none;stroke:var(--green);stroke-width:2;"/><text x="599.0" y="162" text-anchor="middle" style="font-size:12px;font-weight:700;fill:var(--green-ink)">pは新しいスタックのxを指す</text></svg></div>
 <p class="fig-cap">左は中身をコピーしただけの状態、右はポインタの値を書き直した状態です。</p>
 
 <div class="para">
@@ -1872,6 +1894,7 @@ recurse();</code></pre>
   segBtns.forEach(b => b.onclick = () => { M.switchTheme(b.dataset.t, b); try { localStorage.setItem('bp-theme', b.dataset.t) } catch {} ; setTimeout(mark) })
   matchMedia('(prefers-color-scheme: dark)').addEventListener('change', e => { try { if (localStorage.getItem('bp-theme')) return } catch {} root.dataset.theme = e.matches ? 'dark' : 'light'; mark() })
 
+  const NAV = {"prev": {"href": "../day1/ch2-memory/", "label": "Chapter 2 メモリ"}, "next": {"href": "../day1/ch4-cpp/", "label": "Chapter 4 C++"}}
   // ---------- 命令を1つずつ進める図 ----------
   // spec: { code: [{a:'0x1000', t:'mov edi, 1'} | {label:'add:'}], cells: ['0x0FF8', …]（上が低位）, ptrs: ['rsp','rbp'],
   //         init: { regs: {…}, mem: {番地: '値|説明'}, note }, steps: [{ title, line, regs, mem, note, pre, fly }] }
@@ -1881,7 +1904,7 @@ recurse();</code></pre>
   const sleep = ms => new Promise(r => setTimeout(r, ms))
   const esc = t => String(t).replace(/&/g, '&amp;').replace(/</g, '&lt;')
   function machine(el, spec) {
-    const CH = 34, ptrs = spec.ptrs || ['rsp']
+    const CH = 34, ptrs = spec.ptrs || ['rsp'], cells = spec.cells || []
     const states = [{ regs: { ...spec.init.regs }, mem: { ...spec.init.mem }, line: -1, title: '', note: spec.init.note || '', ch: [] }]
     for (const s of spec.steps) {
       const p = states[states.length - 1]
@@ -1890,14 +1913,14 @@ recurse();</code></pre>
     }
     const last = states.length - 1
     const hasAddr = spec.code.some(c => c.a)
-    el.innerHTML = `<div class="mc-body">
+    el.innerHTML = `<div class="mc-body${cells.length ? '' : ' no-stack'}">
         <div><div class="mc-h">命令</div><div class="mc-code${hasAddr ? '' : ' no-addr'}">${spec.code.map((c, i) => c.label
           ? `<div class="mc-label">${esc(c.label)}</div>`
           : `<div class="mc-line" data-k="code:${i}" data-i="${i}" data-addr="${c.a || ''}"><span class="m">▶</span><span class="a">${c.a || ''}</span><span>${esc(c.t)}</span></div>`).join('')}</div></div>
         <div><div class="mc-h">レジスタ</div>${Object.keys(states[0].regs).map(r => `<div class="mc-reg" data-k="reg:${r}" data-p="${r}"><b>${r}</b><span></span></div>`).join('')}</div>
-        <div><div class="mc-h">スタック<small>上が低位アドレス</small></div>
-          <div class="mc-stack">${spec.cells.map(a => `<div class="mc-cell" data-k="mem:${a}"><span class="a">${a}</span><span class="v"></span></div>`).join('')}
-            ${ptrs.map((p, j) => `<div class="mc-ptr" data-p="${p}" style="--slot:${j}">${p}</div>`).join('')}</div></div>
+        ${cells.length ? `<div><div class="mc-h">${spec.stackTitle || 'スタック'}<small>上が低位アドレス</small></div>
+          <div class="mc-stack">${cells.map(a => `<div class="mc-cell" data-k="mem:${a}"><span class="a">${a}</span><span class="v"></span></div>`).join('')}
+            ${ptrs.map((p, j) => `<div class="mc-ptr" data-p="${p}" style="--slot:${j}">${p}</div>`).join('')}</div></div>` : ''}
       </div>
       <div class="mc-note"></div>
       <div class="fig-bar"><span class="fig-now"></span>
@@ -1913,14 +1936,14 @@ recurse();</code></pre>
         l.classList.toggle('is-next', !!l.dataset.addr && l.dataset.addr === st.regs.rip)
       })
       $$('.mc-reg').forEach(r => { r.lastElementChild.textContent = st.regs[r.dataset.p] })
-      const sp = spec.cells.indexOf(st.regs.rsp)
+      const sp = cells.indexOf(st.regs.rsp)
       $$('.mc-cell').forEach((c, i) => {
         c.classList.toggle('is-used', sp >= 0 && i >= sp)
-        const [v, d] = (st.mem[spec.cells[i]] || '').split('|')
+        const [v, d] = (st.mem[cells[i]] || '').split('|')
         c.lastElementChild.innerHTML = esc(v) + (d ? `<small>${esc(d)}</small>` : '')
       })
       $$('.mc-ptr').forEach(p => {
-        const i = spec.cells.indexOf(st.regs[p.dataset.p])
+        const i = cells.indexOf(st.regs[p.dataset.p])
         if (i >= 0) p.style.top = i * CH + 'px'
         p.style.opacity = i >= 0 ? 1 : 0
       })
@@ -1979,6 +2002,55 @@ recurse();</code></pre>
 
   const fig = (id, spec) => { const e = document.getElementById(id); if (e) machine(e, spec) }
 
+
+  // ---------- リングバッファの図 ----------
+  // <div class="figure bp-ui anno-ui rb" id="…"> に対して呼ぶ。init: { cap, start, items: ['A','B',…] }
+  function ring(el, init) {
+    let st
+    const label = n => String.fromCharCode(65 + n % 26)
+    function reset() {
+      st = { cap: init.cap, start: init.start, size: init.items.length, buf: Array(init.cap).fill(null), live: new Set(), n: init.items.length,
+        log: '「追加」で末尾に入れ、「先頭を取り出す」で実行順の先頭を取り出す。' }
+      init.items.forEach((v, i) => { const k = (init.start + i) % init.cap; st.buf[k] = v; st.live.add(k) })
+    }
+    function draw() {
+      const tail = (st.start + st.size) % st.cap, full = st.size === st.cap
+      el.innerHTML = `<div class="rb-body">
+          <div class="rb-slots">${st.buf.map((v, i) => `<div class="rb-slot${st.live.has(i) ? ' is-used' : ''}">
+            <span class="i">${i}</span><span class="v">${v ?? ''}</span>
+            <span class="m">${i === st.start && st.size ? 'start' : ''}${!full && i === tail ? (i === st.start && st.size ? ' / ' : '') + '次に入る' : ''}</span></div>`).join('')}</div>
+          <div class="rb-vars"><span>capacity = <b>${st.cap}</b></span><span>start = <b>${st.start}</b></span><span>size = <b>${st.size}</b></span>
+            <span>次に入る位置 = (start + size) % capacity = <b>${full ? '（満杯）' : `(${st.start} + ${st.size}) % ${st.cap} = ${tail}`}</b></span></div>
+        </div>
+        <div class="mc-note">${st.log}</div>
+        <div class="fig-bar"><span class="fig-now">実行順: ${Array.from({ length: st.size }, (_, i) => st.buf[(st.start + i) % st.cap]).join(' → ') || '（空）'}</span>
+          <button class="btn icon" data-b="reset" title="最初に戻す">↺</button><button class="btn" data-b="deq"${st.size ? '' : ' disabled'}>先頭を取り出す</button>
+          <button class="btn primary" data-b="enq"${full ? ' disabled' : ''}>追加</button></div>`
+      el.querySelector('[data-b=reset]').onclick = () => { reset(); draw() }
+      el.querySelector('[data-b=enq]').onclick = () => {
+        const k = (st.start + st.size) % st.cap, v = label(st.n++)
+        st.log = `${v}をindex (${st.start} + ${st.size}) % ${st.cap} = ${k} に入れた。`
+        st.buf[k] = v; st.live.add(k); st.size++
+        if (st.size === st.cap) st.log += ' これで満杯。次に追加するには容量を増やす必要がある。'
+        draw()
+      }
+      el.querySelector('[data-b=deq]').onclick = () => {
+        const k = st.start, v = st.buf[k]
+        st.live.delete(k); st.start = (st.start + 1) % st.cap; st.size--
+        st.log = `index ${k} の${v}を取り出し、startを${st.start}に進めた。配列の中の${v}は消していない。`
+        draw()
+      }
+    }
+    reset(); draw()
+  }
+
+  // ---------- チェックリスト ----------
+  // <input type="checkbox" data-ck="名前"> の状態をブラウザに覚えておく
+  for (const c of document.querySelectorAll('input[data-ck]')) {
+    const key = 'ck:' + location.pathname + ':' + c.dataset.ck
+    try { c.checked = localStorage.getItem(key) === '1' } catch {}
+    c.onchange = () => { try { localStorage.setItem(key, c.checked ? '1' : '0') } catch {} }
+  }
   // 3.3 push と pop
   fig('mc-pushpop', {
     code: [{ t: 'push rax' }, { t: 'push rbx' }, { t: 'mov rax, 0' }, { t: 'mov rbx, 0' }, { t: 'pop rbx' }, { t: 'pop rax' }],
@@ -2037,13 +2109,13 @@ recurse();</code></pre>
       { title: 'ret', line: 8, regs: { rsp: '0x7FF0' }, note: '先端からmainへの戻り先をpopして、mainへ戻った。rspもrbpも、fooを呼ぶ前の値に戻っている。' },
     ],
   })
-
   // ---------- タブ ----------
   // 節ごとの section.tabp を1枚ずつ表示する。左の目次と上のタブは同じ並びで、どちらも location.hash を書き換えるだけ
   const panels = [...document.querySelectorAll('main .tabp')]
   const tabsEl = document.querySelector('.doc-tabs'), list = document.querySelector('.toc-list'), bar = document.querySelector('.toc-progress')
   let visited = new Set()
-  try { visited = new Set(JSON.parse(localStorage.getItem('fc-visited') || '[]')) } catch {}
+  const VKEY = 'visited:' + location.pathname
+  try { visited = new Set(JSON.parse(localStorage.getItem(VKEY) || localStorage.getItem('fc-visited') || '[]')) } catch {}
   const tabs = [], links = []
   panels.forEach((p, i) => {
     const { slug, tab, name } = p.dataset
@@ -2061,7 +2133,9 @@ recurse();</code></pre>
     const foot = document.createElement('div')
     foot.className = 'tab-foot bp-ui anno-ui'
     const pv = panels[i - 1], nx = panels[i + 1]
-    foot.innerHTML = (pv ? `<a class="btn" href="#${pv.dataset.slug}">◀ ${pv.dataset.tab} ${esc(pv.dataset.name)}</a>` : '') + '<span></span>' +
+    // 章の最初と最後のタブには、前後の章へのリンクを出す（NAV はビルド時に埋め込まれる）
+    foot.innerHTML = (pv ? `<a class="btn" href="#${pv.dataset.slug}">◀ ${pv.dataset.tab} ${esc(pv.dataset.name)}</a>` : NAV.prev ? `<a class="btn" href="${NAV.prev.href}">◀ ${esc(NAV.prev.label)}</a>` : '') + '<span></span>' +
+      (nx ? '' : NAV.next ? `<a class="btn primary" href="${NAV.next.href}">${esc(NAV.next.label)} ▶</a>` : '') +
       (nx ? `<a class="btn primary" href="#${nx.dataset.slug}">${nx.dataset.tab} ${esc(nx.dataset.name)} ▶</a>` : '')
     p.append(foot)
   })
@@ -2071,7 +2145,7 @@ recurse();</code></pre>
     if (k === current) return
     current = k
     visited.add(panels[k].dataset.slug)
-    try { localStorage.setItem('fc-visited', JSON.stringify([...visited])) } catch {}
+    try { localStorage.setItem(VKEY, JSON.stringify([...visited])) } catch {}
     machines.forEach(m => m.stop())
     panels.forEach((p, i) => p.classList.toggle('is-active', i === k))
     tabs.forEach((b, i) => { b.classList.toggle('is-active', i === k); b.setAttribute('aria-selected', i === k) })

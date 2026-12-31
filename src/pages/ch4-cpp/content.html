@@ -1,0 +1,644 @@
+
+<h1>V8を読むためのC++</h1>
+<p class="sub">Chapter 4 ／ 目安55分 ／ 書けるようになるのではなく、V8のコードを読んで意味が分かることを目指す</p>
+
+<div class="lead">
+<p>V8のコードを読むときに繰り返し出てくるC++の書き方を、10個に絞って見ていきます。</p>
+<p>それぞれの節の最後に、V8のどこでその書き方に出会うかを書いています。</p>
+<p>ビット演算の節は、Chapter 6で読むMicrotaskQueueにそのまま使います。</p>
+</div>
+
+<div id="tabs-top"></div>
+<div class="tabs doc-tabs bp-ui anno-ui" role="tablist"></div>
+
+<!-- ======================= 4.1 ======================= -->
+<section class="tabp is-active" data-slug="4-1" data-tab="4.1" data-name="ポインタと参照">
+<h2><span class="n">4.1</span>PointerとReference</h2>
+
+<pre><code>int x = 42;
+
+int* p = &amp;x;
+
+int&amp; r = x;</code></pre>
+
+<!--FIG:ptr-->
+<p class="fig-cap">pはxの番地を入れた別の変数で、rはxそのものの別名です。</p>
+
+<table>
+<caption>それぞれの式の意味</caption>
+<thead><tr><th>式</th><th>意味</th></tr></thead>
+<tbody>
+<tr><td><code>x</code></td><td>整数そのもの</td></tr>
+<tr><td><code>&amp;x</code></td><td>xの番地</td></tr>
+<tr><td><code>p</code></td><td>xの番地を保持するポインタ</td></tr>
+<tr><td><code>*p</code></td><td>pが指す先の値</td></tr>
+<tr><td><code>r</code></td><td>xの別名</td></tr>
+</tbody>
+</table>
+
+<div class="para">
+<p><code>*p = 100;</code>と書くと、pが指す先、つまりxが100になります。</p>
+<p><code>r = 200;</code>と書くと、rはxの別名なので、xが200になります。</p>
+<p><code>&amp;</code>と<code>*</code>は、宣言で使うときと式で使うときで意味が違います。</p>
+<p>宣言の<code>int*</code>は「ポインタ型」、式の<code>*p</code>は「指す先を読む」です。</p>
+<p>宣言の<code>int&amp;</code>は「参照型」、式の<code>&amp;x</code>は「番地を取る」です。</p>
+</div>
+
+<h3>関数の引数</h3>
+
+<pre><code>void increment(int value) {
+    value++;            // コピーを変更する。呼び出し元の変数は変わらない
+}
+
+void increment(int* value) {
+    (*value)++;         // ポインタが指す先を変更する
+}
+
+void increment(int&amp; value) {
+    value++;            // 参照先を変更する
+}</code></pre>
+
+<div class="para">
+<p>1つ目は値がコピーされて渡るので、関数の中で変えても呼び出し元には影響しません。</p>
+<p>2つ目と3つ目は、呼び出し元の変数そのものを変更します。</p>
+</div>
+
+<h3>V8でよく見る形</h3>
+
+<pre><code>Isolate* isolate;
+
+isolate-&gt;heap();</code></pre>
+
+<div class="para">
+<p><code>isolate</code>はIsolateを指すポインタです。</p>
+<p><code>isolate-&gt;heap()</code>は、<code>(*isolate).heap()</code>を短く書いたものです。</p>
+<p>「ポインタが指す先のオブジェクトの<code>heap()</code>を呼ぶ」と読みます。</p>
+</div>
+</section>
+
+<!-- ======================= 4.2 ======================= -->
+<section class="tabp" data-slug="4-2" data-tab="4.2" data-name="const">
+<h2><span class="n">4.2</span>constの読み方</h2>
+
+<div class="para">
+<p><code>const</code>は「変更できない」という印ですが、ポインタと組み合わさると、何が変更できないのかが2通りあります。</p>
+</div>
+
+<table>
+<caption>constの位置と意味</caption>
+<thead><tr><th>宣言</th><th>指す先の値</th><th>ポインタ自体</th></tr></thead>
+<tbody>
+<tr><td><code>const int* p;</code></td><td>変更できない</td><td>変更できる</td></tr>
+<tr><td><code>int* const p = &amp;x;</code></td><td>変更できる</td><td>変更できない</td></tr>
+<tr><td><code>const int* const p = &amp;x;</code></td><td>変更できない</td><td>変更できない</td></tr>
+</tbody>
+</table>
+
+<div class="para">
+<p><code>*</code>を境にして読むと区別できます。</p>
+<p><code>*</code>より左にある<code>const</code>は、指す先の値にかかります。</p>
+<p><code>*</code>より右にある<code>const</code>は、ポインタ自体にかかります。</p>
+</div>
+
+<h3>メンバ関数の後ろのconst</h3>
+
+<pre><code>int size() const {
+    return size_;
+}</code></pre>
+
+<div class="para">
+<p>関数の後ろに付いた<code>const</code>は、このメンバ関数が通常のメンバ変数を変更しないことを表します。</p>
+<p>V8のコードでこれを見たら、「状態を読むだけの関数だ」と判断できます。</p>
+<p>逆に<code>const</code>が付いていない関数は、オブジェクトの状態を変える可能性があります。</p>
+</div>
+</section>
+
+<!-- ======================= 4.3 ======================= -->
+<section class="tabp" data-slug="4-3" data-tab="4.3" data-name="RAII">
+<h2><span class="n">4.3</span>RAII</h2>
+
+<div class="para">
+<p>RAIIは、Resource Acquisition Is Initializationの略です。</p>
+<p>資源の管理を、オブジェクトの寿命に結びつけるという設計の考え方です。</p>
+<p>Mutexを例にします。</p>
+</div>
+
+<pre><code>void update() {
+    mutex.lock();
+
+    if (error) {
+        return;         // ここで抜けると、unlockされない
+    }
+
+    update_data();
+
+    mutex.unlock();
+}</code></pre>
+
+<div class="para">
+<p>途中で<code>return</code>すると、ロックが解放されないままになります。</p>
+<p><code>return</code>のたびに<code>unlock</code>を書く方法は、書き忘れが起きます。</p>
+<p>そこで、ロックを持つオブジェクトをローカル変数として置きます。</p>
+</div>
+
+<pre><code>void update() {
+    std::lock_guard&lt;std::mutex&gt; lock(mutex);
+
+    if (error) {
+        return;         // ここで抜けても、lockのデストラクタが解放する
+    }
+
+    update_data();
+}</code></pre>
+
+<div class="para">
+<p><code>lock</code>が作られるときに、コンストラクタがロックを取得します。</p>
+<p>スコープを抜けるときに、デストラクタが自動で呼ばれてロックを解放します。</p>
+<p>どの経路で関数を抜けても、解放が必ず実行されます。</p>
+</div>
+
+<h3>自作してみる</h3>
+
+<pre><code>#include &lt;iostream&gt;
+
+class Scope {
+public:
+    Scope() {
+        std::cout &lt;&lt; "enter\n";
+    }
+
+    ~Scope() {
+        std::cout &lt;&lt; "exit\n";
+    }
+};
+
+int main() {
+    Scope scope;
+
+    std::cout &lt;&lt; "running\n";
+
+    return 0;
+}</code></pre>
+
+<pre><code>enter
+running
+exit</code></pre>
+
+<div class="para">
+<p><code>~Scope()</code>がデストラクタです。</p>
+<p>どこからも呼んでいないのに、<code>main</code>を抜けるときに<code>exit</code>が出力されます。</p>
+</div>
+
+<h3>V8とのつながり</h3>
+
+<pre><code>v8::HandleScope handle_scope(isolate);
+
+v8::Isolate::Scope isolate_scope(isolate);
+
+v8::Context::Scope context_scope(context);</code></pre>
+
+<div class="para">
+<p>V8では、「この範囲のあいだだけ有効な状態」の管理にRAIIが頻繁に使われます。</p>
+<p>変数を作っているだけに見える行が、実際には状態の切り替えと、その後始末の予約をしています。</p>
+<p>こうしたコードを見たら、まずそのクラスのコンストラクタとデストラクタを探す習慣をつけます。</p>
+</div>
+</section>
+
+<!-- ======================= 4.4 ======================= -->
+<section class="tabp" data-slug="4-4" data-tab="4.4" data-name="Smart Pointer">
+<h2><span class="n">4.4</span>Smart Pointer</h2>
+
+<div class="para">
+<p>素のポインタ<code>T*</code>は、番地を持っているだけです。</p>
+<p>指す先を誰がいつ解放するのかは、型からは分かりません。</p>
+<p>Smart Pointerは、この「誰が持ち主か」を型で表します。</p>
+</div>
+
+<h3>unique_ptr</h3>
+
+<pre><code>auto ptr = std::make_unique&lt;int&gt;(42);
+
+auto other = std::move(ptr);</code></pre>
+
+<div class="para">
+<p>持ち主が1つだけのポインタです。</p>
+<p>コピーはできず、<code>std::move</code>で所有権を別の変数へ移せます。</p>
+<p>持ち主がスコープを抜けると、指す先は自動で解放されます。</p>
+</div>
+
+<h3>shared_ptr</h3>
+
+<pre><code>auto a = std::make_shared&lt;int&gt;(42);
+
+auto b = a;</code></pre>
+
+<div class="para">
+<p>複数の持ち主が存在できるポインタです。</p>
+<p>持ち主の数を数えていて、最後の持ち主がいなくなったときに、指す先を解放します。</p>
+</div>
+
+<h3>weak_ptr</h3>
+
+<div class="para">
+<p>所有権を持たずに、<code>shared_ptr</code>の管理対象を参照するポインタです。</p>
+<p>互いに<code>shared_ptr</code>で指し合うと、持ち主の数が0にならず解放されません。</p>
+<p>この循環参照を避けるために、片方を<code>weak_ptr</code>にします。</p>
+</div>
+
+<table>
+<caption>型と所有権の対応</caption>
+<thead><tr><th>型</th><th>所有権</th></tr></thead>
+<tbody>
+<tr><td><code>T*</code></td><td>型だけでは分からない</td></tr>
+<tr><td><code>T&amp;</code></td><td>通常は所有しない参照</td></tr>
+<tr><td><code>unique_ptr&lt;T&gt;</code></td><td>排他的に所有する</td></tr>
+<tr><td><code>shared_ptr&lt;T&gt;</code></td><td>共有して所有する</td></tr>
+<tr><td><code>weak_ptr&lt;T&gt;</code></td><td>所有しない弱い参照</td></tr>
+</tbody>
+</table>
+
+<h3>V8とのつながり</h3>
+
+<pre><code>Tagged&lt;Object&gt;
+Handle&lt;Object&gt;
+DirectHandle&lt;Object&gt;</code></pre>
+
+<div class="para">
+<p>V8には、JavaScriptのオブジェクトを指すための独自の型があります。</p>
+<p>JavaScriptのオブジェクトはGCが管理しており、GCがオブジェクトを別の番地へ動かすことがあります。</p>
+<p>そのため標準のSmart Pointerでは足りず、GCと連携する専用の型が使われます。</p>
+<p>詳しくはDay 5で扱います。</p>
+</div>
+</section>
+
+<!-- ======================= 4.5 ======================= -->
+<section class="tabp" data-slug="4-5" data-tab="4.5" data-name="Template">
+<h2><span class="n">4.5</span>Template</h2>
+
+<pre><code>template &lt;typename T&gt;
+T add(T a, T b) {
+    return a + b;
+}</code></pre>
+
+<pre><code>add&lt;int&gt;(1, 2);
+
+add&lt;double&gt;(1.5, 2.5);</code></pre>
+
+<div class="para">
+<p>Templateは、型をパラメータにしてコードを書く仕組みです。</p>
+<p><code>T</code>は型の置き場所で、使うときに<code>&lt;int&gt;</code>のように実際の型を指定します。</p>
+<p>コンパイラは、指定された型ごとに別々の関数を生成します。</p>
+<p>クラスにも使えます。</p>
+</div>
+
+<pre><code>template &lt;typename T&gt;
+class Box {
+public:
+    T value;
+};</code></pre>
+
+<pre><code>Box&lt;int&gt; a;
+
+Box&lt;double&gt; b;</code></pre>
+
+<h3>V8とのつながり</h3>
+
+<pre><code>Tagged&lt;Microtask&gt;</code></pre>
+
+<div class="para">
+<p>これも同じ構文です。</p>
+<p><code>Tagged</code>というテンプレートに、<code>Microtask</code>という型を指定しています。</p>
+<p>「Microtaskを指す、Taggedという種類のポインタ」と読みます。</p>
+<p>山括弧の外側が入れ物の種類、内側が中身の型です。</p>
+</div>
+</section>
+
+<!-- ======================= 4.6 ======================= -->
+<section class="tabp" data-slug="4-6" data-tab="4.6" data-name="constexpr">
+<h2><span class="n">4.6</span>constexprとstatic_assert</h2>
+
+<h3>constexpr</h3>
+
+<pre><code>constexpr int capacity = 8;</code></pre>
+
+<div class="para">
+<p>コンパイル時に値が決まる定数です。</p>
+<p>実行時に計算するのではなく、コンパイラが先に計算して結果を埋め込みます。</p>
+<p>関数にも付けられます。</p>
+</div>
+
+<pre><code>constexpr int square(int x) {
+    return x * x;
+}
+
+constexpr int result = square(4);</code></pre>
+
+<div class="para">
+<p>この場合、<code>result</code>はコンパイルの時点で16になっています。</p>
+</div>
+
+<h3>static_assert</h3>
+
+<pre><code>static_assert(sizeof(int) == 4);</code></pre>
+
+<div class="para">
+<p>条件が成り立たなければ、コンパイルエラーになります。</p>
+<p>実行して初めて分かるバグを、コンパイルの時点で止められます。</p>
+<p>データ構造が前提としている条件を、コードとして明示するのに使われます。</p>
+</div>
+
+<pre><code>constexpr unsigned capacity = 8;
+
+static_assert(
+    capacity &gt; 0 &amp;&amp;
+    (capacity &amp; (capacity - 1)) == 0
+);</code></pre>
+
+<div class="para">
+<p>これは、<code>capacity</code>が2の累乗であることを検証しています。</p>
+<p>なぜこの式で判定できるのかは、<a href="#4-8">4.8のビット演算</a>で説明します。</p>
+</div>
+</section>
+
+<!-- ======================= 4.7 ======================= -->
+<section class="tabp" data-slug="4-7" data-tab="4.7" data-name="キャスト">
+<h2><span class="n">4.7</span>static_castとreinterpret_cast</h2>
+
+<h3>static_cast</h3>
+
+<pre><code>double x = 3.14;
+
+int y = static_cast&lt;int&gt;(x);</code></pre>
+
+<div class="para">
+<p>明示的な型変換です。</p>
+<p>値の意味を保ったまま、別の型に変換します。</p>
+<p>この例では、小数部分が切り捨てられて<code>y</code>は3になります。</p>
+</div>
+
+<h3>reinterpret_cast</h3>
+
+<pre><code>#include &lt;cstdint&gt;
+
+int x = 42;
+
+std::uintptr_t address =
+    reinterpret_cast&lt;std::uintptr_t&gt;(&amp;x);</code></pre>
+
+<div class="para">
+<p>ビットの並びはそのままにして、別の型として扱う変換です。</p>
+<p>この例では、xの番地を整数として取り出しています。</p>
+<p>V8では、番地や内部表現を直接操作する場面で頻繁に現れます。</p>
+<p>Chapter 2で見た「番地の下位bitに情報を入れる」処理は、番地を整数として扱わないと書けないからです。</p>
+</div>
+
+<div class="note">
+<b>読むときに確かめること</b>
+<p>キャストがコンパイルを通っても、その結果を任意の型として安全に読み書きできるとは限りません。</p>
+<p>コードを読むときは、元の型は何か、変換先の型は何か、どのような表現を前提にしているかを確かめます。</p>
+<p>変換の前後で、所有権や寿命が変わっていないかも確かめます。</p>
+</div>
+</section>
+
+<!-- ======================= 4.8 ======================= -->
+<section class="tabp" data-slug="4-8" data-tab="4.8" data-name="ビット演算">
+<h2><span class="n">4.8</span>ビット演算</h2>
+
+<div class="para">
+<p>V8を読むために必須の知識です。</p>
+<p>数値を2進数の桁の並びとして扱い、桁ごとに演算します。</p>
+</div>
+
+<table>
+<caption>ビット演算の演算子</caption>
+<thead><tr><th>演算子</th><th>名前</th><th>意味</th></tr></thead>
+<tbody>
+<tr><td><code>&amp;</code></td><td>AND</td><td>両方が1の桁だけ1にする</td></tr>
+<tr><td><code>|</code></td><td>OR</td><td>どちらかが1の桁を1にする</td></tr>
+<tr><td><code>^</code></td><td>XOR</td><td>2つが違う桁だけ1にする</td></tr>
+<tr><td><code>~</code></td><td>NOT</td><td>すべての桁を反転する</td></tr>
+<tr><td><code>&lt;&lt;</code></td><td>左シフト</td><td>桁を左へずらす</td></tr>
+<tr><td><code>&gt;&gt;</code></td><td>右シフト</td><td>桁を右へずらす</td></tr>
+</tbody>
+</table>
+
+<h3>左シフト</h3>
+
+<pre><code>unsigned x = 4;
+
+x &lt;&lt; 1;</code></pre>
+
+<pre><code>00000100   （4）
+00001000   （8）</code></pre>
+
+<div class="para">
+<p>桁を1つ左へずらすと、値は2倍になります。</p>
+<p>10進数で桁を1つ左へずらすと10倍になるのと同じです。</p>
+<p>表せる範囲に収まる非負の整数については、<code>x &lt;&lt; n</code>はxに2のn乗を掛けた値になります。</p>
+</div>
+
+<h3>フラグ管理</h3>
+
+<pre><code>constexpr unsigned kRead  = 1u &lt;&lt; 0;
+constexpr unsigned kWrite = 1u &lt;&lt; 1;
+constexpr unsigned kExec  = 1u &lt;&lt; 2;
+
+unsigned flags = kRead | kWrite;</code></pre>
+
+<table>
+<caption>フラグと2進数</caption>
+<thead><tr><th>フラグ</th><th>2進数</th></tr></thead>
+<tbody>
+<tr><td>Read</td><td><code>001</code></td></tr>
+<tr><td>Write</td><td><code>010</code></td></tr>
+<tr><td>Exec</td><td><code>100</code></td></tr>
+<tr><td>Read + Write</td><td><code>011</code></td></tr>
+</tbody>
+</table>
+
+<div class="para">
+<p>1つの桁を1つのオンとオフに対応させると、1個の整数に複数の設定を詰め込めます。</p>
+<p>設定されているかどうかは、ANDで確かめます。</p>
+</div>
+
+<pre><code>if (flags &amp; kRead) {
+    // Readが有効
+}</code></pre>
+
+<div class="para">
+<p>ANDの結果は、<code>kRead</code>の桁が立っていれば0以外、立っていなければ0になります。</p>
+<p>フラグを消すときは、消したい桁だけ0にした値とANDを取ります。</p>
+</div>
+
+<pre><code>flags &amp;= ~kWrite;</code></pre>
+
+<div class="para">
+<p><code>~kWrite</code>は<code>101</code>で、Writeの桁だけが0です。</p>
+<p>これとANDを取ると、Writeの桁だけが0になり、ほかの桁はそのまま残ります。</p>
+</div>
+
+<h3>2の累乗の判定</h3>
+
+<pre><code>8 = 1000
+7 = 0111
+
+1000 &amp; 0111 = 0000</code></pre>
+
+<div class="para">
+<p>2の累乗は、2進数で書くと1の桁が1つだけです。</p>
+<p>そこから1を引くと、その桁が0になり、それより下の桁がすべて1になります。</p>
+<p>2つのANDを取ると、重なる桁がないので0になります。</p>
+<p>2の累乗でない数、たとえば6（<code>110</code>）では、5（<code>101</code>）とのANDが<code>100</code>になり、0になりません。</p>
+<p>そのため、次の式で2の累乗かどうかを判定できます。</p>
+</div>
+
+<pre><code>x != 0 &amp;&amp; (x &amp; (x - 1)) == 0</code></pre>
+
+<div class="para">
+<p>ここでは符号なし整数を想定しています。</p>
+</div>
+
+<h3>2の累乗と剰余</h3>
+
+<div class="para">
+<p>非負の整数について、<code>x % 8</code>は<code>x &amp; 7</code>と同じ値になります。</p>
+<p>13で確かめます。</p>
+</div>
+
+<pre><code>13 = 1101
+ 7 = 0111
+
+1101 &amp; 0111 = 0101   （5）</code></pre>
+
+<div class="para">
+<p>13を8で割った余りは5で、一致します。</p>
+<p>8で割った余りとは、8の位より下の3桁が表す値のことです。</p>
+<p>7（<code>0111</code>）とのANDは、ちょうどその下3桁だけを取り出します。</p>
+<p>一般に、2のn乗で割った余りは、2のn乗から1を引いた値とのANDで求められます。</p>
+</div>
+
+<pre><code>x % capacity == (x &amp; (capacity - 1))     // capacityが2の累乗のとき</code></pre>
+
+<div class="para">
+<p>割り算はCPUにとって遅い演算で、ANDは最も速い部類の演算です。</p>
+<p>この性質は、<a href="../ch6-v8-reading/#6-2">Chapter 6</a>で読むV8のMicrotaskQueueに実際に出てきます。</p>
+</div>
+</section>
+
+<!-- ======================= 4.9 ======================= -->
+<section class="tabp" data-slug="4-9" data-tab="4.9" data-name="マクロ">
+<h2><span class="n">4.9</span>マクロ</h2>
+
+<pre><code>#define DOUBLE(x) ((x) * 2)
+
+int y = DOUBLE(10);</code></pre>
+
+<div class="para">
+<p>マクロは、コンパイルの前にプリプロセッサが文字列として置き換えます。</p>
+<p>上の行は、コンパイラに渡る時点で次の形になっています。</p>
+</div>
+
+<pre><code>int y = ((10) * 2);</code></pre>
+
+<h3>V8で頻出するマクロ</h3>
+
+<pre><code>CHECK(condition);
+DCHECK(condition);
+DCHECK_EQ(a, b);
+DCHECK_LT(a, b);
+UNREACHABLE();</code></pre>
+
+<table>
+<caption>V8の検証用マクロ</caption>
+<thead><tr><th>マクロ</th><th>意味</th></tr></thead>
+<tbody>
+<tr><td><code>CHECK</code></td><td>条件が成り立つことを検証する。成り立たなければ、その場で異常終了する</td></tr>
+<tr><td><code>DCHECK</code></td><td>主にデバッグビルド用の検証</td></tr>
+<tr><td><code>DCHECK_EQ</code></td><td>2つが等しいことを検証する</td></tr>
+<tr><td><code>DCHECK_LT</code></td><td>左辺が右辺より小さいことを検証する</td></tr>
+<tr><td><code>UNREACHABLE</code></td><td>ここには到達しない、という前提を表す</td></tr>
+</tbody>
+</table>
+
+<div class="para">
+<p><code>DCHECK</code>は、Releaseビルドでは検証のコードが取り除かれます。</p>
+<p>Chapter 0でDebugビルドを選んだのは、この検証を有効にするためでもあります。</p>
+</div>
+
+<h3>マクロは設計の前提を教えてくれる</h3>
+
+<pre><code>DCHECK_LT(size_, capacity_);</code></pre>
+
+<div class="para">
+<p>この1行から、「この時点で<code>size_</code>は<code>capacity_</code>より小さくなければならない」という設計上の前提が読み取れます。</p>
+<p>このような、常に保たれるべき条件をInvariant（不変条件）と呼びます。</p>
+<p>コードリーディングでは、これらのマクロは処理の本体よりも先に読む価値があります。</p>
+<p>書いた人が何を当然だと考えているかが、そこに書かれているからです。</p>
+</div>
+</section>
+
+<!-- ======================= 4.10 ======================= -->
+<section class="tabp" data-slug="4-10" data-tab="4.10" data-name="ファイル構成">
+<h2><span class="n">4.10</span>Header・Implementation・Namespace</h2>
+
+<div class="para">
+<p>C++では、1つのクラスを宣言と実装の2つのファイルに分けて書くのが普通です。</p>
+</div>
+
+<pre><code>// calculator.h
+
+namespace example {
+
+class Calculator {
+public:
+    int Add(int a, int b);
+};
+
+}</code></pre>
+
+<pre><code>// calculator.cc
+
+#include "calculator.h"
+
+namespace example {
+
+int Calculator::Add(int a, int b) {
+    return a + b;
+}
+
+}</code></pre>
+
+<div class="para">
+<p><code>.h</code>には「どんな操作があるか」を書き、<code>.cc</code>には「どう実現するか」を書きます。</p>
+<p><code>Calculator::Add</code>は、「Calculatorクラスの<code>Add</code>」という意味です。</p>
+</div>
+
+<h3>Namespace</h3>
+
+<pre><code>namespace v8 {
+namespace internal {
+
+}
+}</code></pre>
+
+<pre><code>namespace v8::internal {
+
+}</code></pre>
+
+<div class="para">
+<p>名前空間は、名前の衝突を避けるための入れ物です。</p>
+<p>上の2つは同じ意味で、下は短く書いた形です。</p>
+<p><code>v8::internal</code>は、V8の内部実装で使われる名前空間です。</p>
+<p><code>v8::</code>だけのものは、V8を組み込む側に公開されているAPIです。</p>
+</div>
+
+<h3>ファイルを読む順番</h3>
+
+<ol class="phase">
+<li><b>.h を読む</b><span>データ構造と、公開されている操作を確認します。</span></li>
+<li><b>.cc を読む</b><span>具体的な処理を確認します。</span></li>
+<li><b>-inl.h を読む</b><span>インライン実装などを確認します。</span></li>
+<li><b>呼び出し元を検索する</b><span>その処理がどこから、どんな場面で使われるかを確認します。</span></li>
+<li><b>テストを検索する</b><span>想定されている使い方と、守るべき振る舞いを確認します。</span></li>
+</ol>
+</section>

@@ -1,0 +1,358 @@
+
+<h1>Hands-on：アセンブリを読む</h1>
+<p class="sub">Chapter 5 ／ 目安40分 ／ 自分の手でアセンブリを出力し、デバッガで動きを確かめる</p>
+
+<div class="lead">
+<p>ここからは実際に手を動かします。</p>
+<p>同じC++のコードを、最適化なしと最適化ありでコンパイルし、出てくるアセンブリを比べます。</p>
+<p>そのあとデバッガで実行を止め、Chapter 3で見たレジスタとスタックの動きを、実物で確かめます。</p>
+</div>
+
+<div id="tabs-top"></div>
+<div class="tabs doc-tabs bp-ui anno-ui" role="tablist"></div>
+
+<!-- ======================= Exercise 1 ======================= -->
+<section class="tabp is-active" data-slug="ex1" data-tab="Ex.1" data-name="アセンブリを出力する">
+<h2><span class="n">EXERCISE 1</span>C++を機械語に近い形で観察する</h2>
+
+<div class="para">
+<p><code>example.cpp</code>を作ります。</p>
+</div>
+
+<pre><code>extern "C" __attribute__((noinline))
+int add(int a, int b) {
+    int sum = a + b;
+    return sum;
+}
+
+int main(int argc, char**) {
+    int result = add(argc, 2);
+    return result * 3;
+}</code></pre>
+
+<div class="para">
+<p>このコードには、観察しやすくするための工夫が3つ入っています。</p>
+</div>
+
+<table>
+<caption>観察のための工夫</caption>
+<thead><tr><th>書き方</th><th>理由</th></tr></thead>
+<tbody>
+<tr><td><code>noinline</code></td><td>コンパイラが<code>add</code>の中身を<code>main</code>に埋め込んで、関数呼び出しを消してしまうのを防ぐ</td></tr>
+<tr><td><code>extern "C"</code></td><td>アセンブリの中の関数名を、<code>add</code>という読みやすい名前のままにする</td></tr>
+<tr><td><code>argc</code>を使う</td><td>引数が定数だと、コンパイラが結果を先に計算してしまう。実行するまで分からない値を渡す</td></tr>
+</tbody>
+</table>
+
+<h3>最適化なしでコンパイルする</h3>
+
+<pre><code>c++ -O0 -g -fno-omit-frame-pointer \
+    example.cpp -o example</code></pre>
+
+<div class="para">
+<p>これは、Exercise 3でデバッガにかける実行ファイルです。</p>
+<p>次に、アセンブリをファイルに出力します。</p>
+<p>x86-64では次のコマンドです。</p>
+</div>
+
+<pre><code>c++ -O0 -S -masm=intel \
+    -fno-omit-frame-pointer \
+    example.cpp -o example-O0.s</code></pre>
+
+<div class="para">
+<p>ARM64では<code>-masm=intel</code>を外します。</p>
+</div>
+
+<pre><code>c++ -O0 -S \
+    -fno-omit-frame-pointer \
+    example.cpp -o example-O0.s</code></pre>
+
+<table>
+<caption>オプションの意味</caption>
+<thead><tr><th>オプション</th><th>意味</th></tr></thead>
+<tbody>
+<tr><td><code>-O0</code></td><td>最適化をしない</td></tr>
+<tr><td><code>-O2</code></td><td>一般的な最適化を有効にする</td></tr>
+<tr><td><code>-g</code></td><td>デバッガ用の情報を付ける</td></tr>
+<tr><td><code>-S</code></td><td>実行ファイルではなく、アセンブリのテキストを出力する</td></tr>
+<tr><td><code>-masm=intel</code></td><td>x86-64のアセンブリを、この教材と同じIntel記法で出力する</td></tr>
+<tr><td><code>-fno-omit-frame-pointer</code></td><td>Frame Pointerを省略しないよう指示する</td></tr>
+</tbody>
+</table>
+
+<h3>最適化ありでコンパイルする</h3>
+
+<pre><code>c++ -O2 -S -masm=intel \
+    -fno-omit-frame-pointer \
+    example.cpp -o example-O2.s</code></pre>
+
+<div class="para">
+<p>ARM64では、ここでも<code>-masm=intel</code>を外します。</p>
+<p>2つのファイルを比べます。</p>
+</div>
+
+<pre><code>diff -u example-O0.s example-O2.s</code></pre>
+
+<div class="note">
+<b>手元にコンパイラがない場合</b>
+<p><a href="https://godbolt.org/">Compiler Explorer</a>にコードを貼ると、ブラウザの中でアセンブリを見られます。</p>
+<p>コンパイラの種類とオプションを切り替えて、結果の違いをその場で比べられます。</p>
+</div>
+</section>
+
+<!-- ======================= Exercise 2 ======================= -->
+<section class="tabp" data-slug="ex2" data-tab="Ex.2" data-name="アセンブリを解読する">
+<h2><span class="n">EXERCISE 2</span>実際のアセンブリを解読する</h2>
+
+<div class="para">
+<p>x86-64のLinuxで、GCCが出力した<code>add</code>のアセンブリです。</p>
+</div>
+
+<h3>最適化なし</h3>
+
+<pre><code>add:
+    push rbp
+    mov rbp, rsp
+
+    mov DWORD PTR -20[rbp], edi
+    mov DWORD PTR -24[rbp], esi
+
+    mov edx, DWORD PTR -20[rbp]
+    mov eax, DWORD PTR -24[rbp]
+
+    add eax, edx
+
+    mov DWORD PTR -4[rbp], eax
+    mov eax, DWORD PTR -4[rbp]
+
+    pop rbp
+    ret</code></pre>
+
+<div class="para">
+<p><code>DWORD PTR -20[rbp]</code>は、<code>[rbp-20]</code>と同じ意味の別の書き方です。</p>
+<p>「rbpから20引いた番地にある、4バイトの値」を表します。</p>
+<p>まず自分で1行ずつ読んでから、次の図で確かめてください。</p>
+<p>図は、<code>main</code>が<code>add(1, 2)</code>を呼んだ直後から始まります。</p>
+</div>
+
+<div class="figure bp-ui anno-ui mc" id="mc-o0"></div>
+<p class="fig-cap">最適化なしのadd。引数をいったんスタックに書き、読み直してから足しています。</p>
+
+<table>
+<caption>各命令の意味</caption>
+<thead><tr><th>命令</th><th>意味</th></tr></thead>
+<tbody>
+<tr><td><code>push rbp</code></td><td>元のFrame Pointerを保存する</td></tr>
+<tr><td><code>mov rbp, rsp</code></td><td>フレームの基準を設定する</td></tr>
+<tr><td><code>mov -20[rbp], edi</code></td><td>引数aをスタックに保存する</td></tr>
+<tr><td><code>mov -24[rbp], esi</code></td><td>引数bをスタックに保存する</td></tr>
+<tr><td><code>mov edx, -20[rbp]</code></td><td>aを読み込む</td></tr>
+<tr><td><code>mov eax, -24[rbp]</code></td><td>bを読み込む</td></tr>
+<tr><td><code>add eax, edx</code></td><td>加算する</td></tr>
+<tr><td><code>mov -4[rbp], eax</code></td><td>結果をsumとして保存する</td></tr>
+<tr><td><code>mov eax, -4[rbp]</code></td><td>sumを戻り値として読み込む</td></tr>
+<tr><td><code>pop rbp</code></td><td>Frame Pointerを復元する</td></tr>
+<tr><td><code>ret</code></td><td>呼び出し元に戻る</td></tr>
+</tbody>
+</table>
+
+<div class="para">
+<p>最適化なしのコードは、C++のソースを1行ずつ忠実に命令へ置き換えています。</p>
+<p><code>a</code>、<code>b</code>、<code>sum</code>のそれぞれに、スタック上の置き場所が割り当てられています。</p>
+<p>レジスタに入っている値をスタックに書き、すぐ同じ値を読み直す、という無駄な往復があるのはそのためです。</p>
+</div>
+
+<h3>最適化あり</h3>
+
+<pre><code>add:
+    lea eax, [rdi+rsi]
+    ret</code></pre>
+
+<div class="para">
+<p>11命令が2命令になりました。</p>
+<p><code>lea</code>は本来、番地を計算する命令です。</p>
+<p><code>[rdi+rsi]</code>は「rdiとrsiを足した番地」という式で、<code>lea</code>はその番地の中身を読まずに、計算した値そのものを<code>eax</code>に入れます。</p>
+<p>結果として、メモリに一切触らない足し算になっています。</p>
+</div>
+
+<h3>考察課題</h3>
+
+<div class="para">
+<p>自分の答えを考えてから開いてください。</p>
+</div>
+
+<details>
+<summary><code>sum</code>はどこに行ったのか</summary>
+<div class="para">
+<p>変数としては消えました。</p>
+<p><code>sum</code>は<code>a + b</code>の結果に名前を付けただけなので、足した結果を直接、戻り値のレジスタ<code>eax</code>に入れれば済みます。</p>
+<p>C++の変数は、機械語のどこかに必ず対応するものがあるわけではありません。</p>
+</div>
+</details>
+
+<details>
+<summary>なぜスタックへの保存が不要になったのか</summary>
+<div class="para">
+<p>引数は最初からレジスタ（rdiとrsi）に入っていて、計算もレジスタだけでできるからです。</p>
+<p>最適化なしのときは、デバッガで変数を見られるように、すべての変数にスタック上の場所を与えていました。</p>
+</div>
+</details>
+
+<details>
+<summary>なぜ<code>push rbp</code>が消えたのか</summary>
+<div class="para">
+<p>この関数はスタックを使わず、ほかの関数も呼ばないので、フレームの基準が必要ないからです。</p>
+<p><code>-fno-omit-frame-pointer</code>を付けていても、コンパイラはこのような関数でFrame Pointerの設定を省くことがあります。</p>
+<p>手元のコンパイラで<code>push rbp</code>が残っていたら、それも正しい結果です。</p>
+</div>
+</details>
+
+<details>
+<summary><code>lea</code>と<code>add</code>はどのように異なるのか</summary>
+<div class="para">
+<p><code>add eax, edx</code>は、結果で左側のオペランドを上書きします。</p>
+<p><code>lea</code>は、足す2つのレジスタとは別のレジスタに結果を入れられます。</p>
+<p>そのため、<code>mov</code>で値を移してから<code>add</code>する2命令を、1命令で済ませられます。</p>
+<p>また<code>add</code>は、結果が0かどうかなどを記録するフラグを更新しますが、<code>lea</code>は更新しません。</p>
+</div>
+</details>
+
+<details>
+<summary>命令数が減った割合だけ、実行時間も短くなるのか</summary>
+<div class="para">
+<p>比例しません。</p>
+<p>命令ごとにかかる時間が違い、メモリを読み書きする命令は、レジスタだけの命令より時間がかかります。</p>
+<p>また現代のCPUは複数の命令を並行して実行するので、命令数と時間は単純には対応しません。</p>
+<p>性能は、命令数ではなく実測で判断します。</p>
+</div>
+</details>
+
+<h3>発展問題</h3>
+
+<div class="para">
+<p>最適化なしのコードには、<code>sub rsp, 32</code>のような、スタックを確保する命令がありません。</p>
+<p>それなのに、<code>mov DWORD PTR -20[rbp], edi</code>でスタックに書き込んでいます。</p>
+<p>図でも、rspより上の、破線の枠のマスに値が書かれていました。</p>
+<p>なぜ問題にならないのでしょうか。</p>
+</div>
+
+<details>
+<summary>答えを見る</summary>
+<div class="para">
+<p>Red Zoneという決まりがあるからです。</p>
+<p>System V AMD64 ABIでは、RSPより下（低位側）の128バイトを、一定の条件で一時的な置き場として使ってよいことになっています。</p>
+<p>この領域は、割り込みなどで勝手に上書きされないことが保証されています。</p>
+<p>ただし、別の関数を<code>call</code>すると、戻り先がこの領域にpushされて壊れます。</p>
+<p>そのためRed Zoneを使えるのは、<code>add</code>のように別の関数を呼ばない関数（Leaf Function）だけです。</p>
+<p>rspを動かす命令を省けるので、そのぶん速くなります。</p>
+</div>
+</details>
+</section>
+
+<!-- ======================= Exercise 3 ======================= -->
+<section class="tabp" data-slug="ex3" data-tab="Ex.3" data-name="デバッガで観察する">
+<h2><span class="n">EXERCISE 3</span>デバッガで観察する</h2>
+
+<div class="para">
+<p>Exercise 1で作った実行ファイル<code>example</code>を、デバッガの中で動かします。</p>
+<p><code>add</code>の先頭で実行を止め、レジスタとスタックの中身を表示します。</p>
+<p>macOSではLLDB、LinuxではGDBを使います。</p>
+</div>
+
+<h3>macOS・LLDB</h3>
+
+<pre><code>lldb ./example</code></pre>
+
+<pre><code>breakpoint set --name add
+run</code></pre>
+
+<div class="para">
+<p>停止したら、次のコマンドで状態を見ます。</p>
+</div>
+
+<table>
+<caption>LLDBのコマンド</caption>
+<thead><tr><th>コマンド</th><th>表示されるもの</th></tr></thead>
+<tbody>
+<tr><td><code>bt</code></td><td>どの関数からどの順に呼ばれたか（バックトレース）</td></tr>
+<tr><td><code>frame variable</code></td><td>いまの関数のローカル変数と引数</td></tr>
+<tr><td><code>register read</code></td><td>レジスタの値</td></tr>
+<tr><td><code>disassemble --frame</code></td><td>いまの関数のアセンブリ</td></tr>
+<tr><td><code>si</code></td><td>1命令だけ実行して止まる</td></tr>
+</tbody>
+</table>
+
+<div class="para">
+<p>見たいレジスタだけを指定することもできます。</p>
+<p>x86-64では次のとおりです。</p>
+</div>
+
+<pre><code>register read rip rsp rbp edi esi eax</code></pre>
+
+<div class="para">
+<p>ARM64では次のとおりです。</p>
+</div>
+
+<pre><code>register read pc sp x29 x30 w0 w1</code></pre>
+
+<div class="para">
+<p>スタックの中身は、Stack Pointerの位置から8バイトずつ8個表示します。</p>
+</div>
+
+<pre><code>memory read --format x --size 8 --count 8 $sp</code></pre>
+
+<h3>Linux・GDB</h3>
+
+<pre><code>gdb ./example</code></pre>
+
+<pre><code>break add
+run
+bt
+info frame
+info registers
+disassemble add</code></pre>
+
+<div class="para">
+<p>x86-64では、次のコマンドでスタックを表示します。</p>
+</div>
+
+<pre><code>x/8gx $rsp</code></pre>
+
+<div class="para">
+<p>これは「<code>$rsp</code>の番地から、8バイト単位で8個、16進数で表示する」という意味です。</p>
+<p>表示は低位アドレスから順に並ぶので、Chapter 3の図と同じ向きになります。</p>
+<p>1命令ずつ進めるには<code>si</code>を使います。</p>
+</div>
+
+<div class="note">
+<b>ブレークポイントの位置について</b>
+<p>関数名やソースの行に置いたブレークポイントは、関数の開始処理（<code>push rbp</code>と<code>mov rbp, rsp</code>）が済んだあとで止まることがあります。</p>
+<p>関数に入った瞬間から観察したい場合は、<code>disassemble</code>で先頭の命令の番地を調べ、その番地にブレークポイントを置きます。</p>
+</div>
+
+<h3>記録すること</h3>
+
+<div class="para">
+<p><code>si</code>で1命令ずつ進めながら、次の値を書き留めます。</p>
+<p>Chapter 3の図で見た動きと、実物が一致するかを確かめるのが目的です。</p>
+</div>
+
+<table>
+<caption>観察の記録</caption>
+<thead><tr><th>観察対象</th><th>どこを見るか</th></tr></thead>
+<tbody>
+<tr><td>CPUアーキテクチャ</td><td><code>uname -m</code></td></tr>
+<tr><td>addの先頭の番地</td><td><code>disassemble</code>の1行目</td></tr>
+<tr><td>第1引数の値</td><td>x86-64は<code>edi</code>、ARM64は<code>w0</code></td></tr>
+<tr><td>第2引数の値</td><td>x86-64は<code>esi</code>、ARM64は<code>w1</code></td></tr>
+<tr><td>Stack Pointer</td><td>x86-64は<code>rsp</code>、ARM64は<code>sp</code></td></tr>
+<tr><td>戻り先の番地</td><td>x86-64はスタックの先端、ARM64は<code>x30</code></td></tr>
+<tr><td>加算後のレジスタ</td><td>x86-64は<code>eax</code>、ARM64は<code>w0</code></td></tr>
+<tr><td>関数終了後のStack Pointer</td><td><code>ret</code>の直後の<code>rsp</code>または<code>sp</code></td></tr>
+</tbody>
+</table>
+
+<div class="para">
+<p>戻り先の番地が、<code>main</code>の中の<code>call add</code>の次の命令を指していることを、<code>disassemble</code>の結果と見比べて確かめてください。</p>
+</div>
+</section>
